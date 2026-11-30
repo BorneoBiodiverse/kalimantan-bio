@@ -9,7 +9,7 @@ citation formatting do not make database or network requests.
 
 ## Source layout
 
-- `src/ingestion.rs` parses JSON/YAML publication records, validates them,
+- `src/ingestion.rs` parses JSON publication records, validates them,
   normalizes metadata, and removes duplicates.
 - `src/explorer.rs` implements filtering, relevance ranking, species matching,
   report composition, and knowledge-network queries.
@@ -30,7 +30,7 @@ citation formatting do not make database or network requests.
 - `recommend_citations(&[Publication], &PublicationQuery, limit)` returns
   matching publication references in deterministic relevance order.
 - `export_citations(&[Publication], CitationFormat)` exports APA or BibTeX.
-- `parse_publications(&str)` deserializes publication datasets in JSON or YAML format.
+- `parse_publications(&str)` deserializes publication datasets in JSON format.
 - `publications_for_species_entity(&[Publication], &Species)` connects shared species to scientific publications.
 - `related_publications(&KnowledgeGraph, &str, &[Publication])` finds related publications in the knowledge graph.
 

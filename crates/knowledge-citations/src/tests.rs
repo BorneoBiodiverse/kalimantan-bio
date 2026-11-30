@@ -247,36 +247,6 @@ fn parses_fixture_publications() {
 }
 
 #[test]
-fn parses_fixture_publications_yaml() {
-    let yaml_data = include_str!("../fixtures/publications.yaml");
-    let parsed = parse_publications(yaml_data).expect("valid publications YAML");
-
-    assert_eq!(parsed.len(), 34);
-    assert_eq!(parsed[0].id, "pub-001");
-    assert_eq!(parsed[1].id, "pub-002");
-}
-
-#[test]
-fn parses_single_publication_from_yaml() {
-    let yaml = r#"
-id: pub-yaml
-title: Borneo Forest Study
-publication_year: 2024
-authors: []
-source_type: JournalArticle
-species_ids: [1]
-taxon_names: []
-topics: []
-locations: []
-"#;
-
-    let parsed = parse_publications(yaml).expect("valid single publication YAML");
-
-    assert_eq!(parsed.len(), 1);
-    assert_eq!(parsed[0].id, "pub-yaml");
-}
-
-#[test]
 fn filters_and_ranks_text_matches_deterministically() {
     let exact_title = publication("b", "Orangutan habitat study", 2021, vec![3], vec![]);
     let abstract_match = Publication {

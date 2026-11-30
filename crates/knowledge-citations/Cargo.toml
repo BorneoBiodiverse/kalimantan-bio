@@ -8,7 +8,6 @@ authors.workspace = true
 kalimantanbio-shared = { path = "../shared" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = "0.9"
 
 [dev-dependencies]
 tokio = { workspace = true }

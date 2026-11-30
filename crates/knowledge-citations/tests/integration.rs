@@ -59,19 +59,6 @@ fn test_end_to_end_knowledge_exploration_flow() {
 }
 
 #[test]
-fn test_end_to_end_yaml_knowledge_exploration_flow() {
-    let yaml = include_str!("../fixtures/publications.yaml");
-    let input = KnowledgeInput {
-        raw_publications: yaml.to_owned(),
-        query: KnowledgeQuery::default(),
-    };
-
-    let report = explore_knowledge_from_input(&input).expect("YAML exploration succeeded");
-
-    assert_eq!(report.ranked_publications.len(), 34);
-}
-
-#[test]
 fn test_recommend_and_export_citations() {
     let fixture_raw = include_str!("../fixtures/publications.json");
     let publications = parse_publications(fixture_raw).expect("valid publications");

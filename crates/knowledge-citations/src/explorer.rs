@@ -162,7 +162,7 @@ pub fn explore_knowledge(
 
 /// Convenience entry point for the knowledge exploration pipeline taking [`KnowledgeInput`] (§9).
 ///
-/// Parses `input.raw_publications` as JSON or YAML and executes [`explore_knowledge`].
+/// Parses `input.raw_publications` as JSON and executes [`explore_knowledge`].
 ///
 /// # Arguments
 ///
@@ -170,7 +170,7 @@ pub fn explore_knowledge(
 ///
 /// # Errors
 ///
-/// Returns [`ModuleError::Parse`] if publication data is invalid in both formats, or
+/// Returns [`ModuleError::Parse`] if publication data is invalid JSON, or
 /// [`ModuleError::Validation`] / [`ModuleError::Empty`].
 ///
 /// # Example

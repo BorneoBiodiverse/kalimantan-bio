@@ -6,18 +6,17 @@ use kalimantanbio_shared::text::normalize_text;
 
 use crate::types::{LocationType, ModuleError, Publication, ResearchLocation, ResearchTopic};
 
-/// Parse a JSON or YAML string into a vector of publications.
+/// Parse a JSON string into a vector of publications.
 ///
-/// Supports an array or a single publication in either format. JSON is tried
-/// first, followed by YAML.
+/// Supports either an array or a single publication.
 ///
 /// # Arguments
 ///
-/// * `raw` - JSON or YAML string containing publication data.
+/// * `raw` - JSON string containing publication data.
 ///
 /// # Errors
 ///
-/// Returns [`ModuleError::Parse`] if the input is invalid in both formats.
+/// Returns [`ModuleError::Parse`] if the input is invalid JSON.
 ///
 /// # Example
 ///
@@ -33,22 +32,11 @@ pub fn parse_publications(raw: &str) -> Result<Vec<Publication>, ModuleError> {
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    let json_result = serde_json::from_str::<Vec<Publication>>(trimmed).or_else(|_| {
-        serde_json::from_str::<Publication>(trimmed).map(|publication| vec![publication])
-    });
-    let json_error = match json_result {
-        Ok(publications) => return Ok(publications),
-        Err(error) => error.to_string(),
-    };
-
-    let yaml_result = serde_yaml::from_str::<Vec<Publication>>(trimmed).or_else(|_| {
-        serde_yaml::from_str::<Publication>(trimmed).map(|publication| vec![publication])
-    });
-    yaml_result.map_err(|error| {
-        ModuleError::Parse(format!(
-            "JSON parse error: {json_error}; YAML parse error: {error}"
-        ))
-    })
+    serde_json::from_str::<Vec<Publication>>(trimmed)
+        .or_else(|_| {
+            serde_json::from_str::<Publication>(trimmed).map(|publication| vec![publication])
+        })
+        .map_err(|error| ModuleError::Parse(format!("JSON parse error: {error}")))
 }
 
 pub(crate) fn validate_publication(publication: &Publication) -> Result<(), ModuleError> {
