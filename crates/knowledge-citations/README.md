@@ -7,6 +7,20 @@ citations.
 The crate takes publication records as explicit input, so its analysis and
 citation formatting do not make database or network requests.
 
+## Source layout
+
+- `src/ingestion.rs` parses JSON/YAML publication records, validates them,
+  normalizes metadata, and removes duplicates.
+- `src/explorer.rs` implements filtering, relevance ranking, species matching,
+  report composition, and knowledge-network queries.
+- `src/timeline.rs` calculates research timelines, topic/location distributions,
+  species coverage, and understudied-species results.
+- `src/citation.rs` recommends publications and formats APA/BibTeX citations.
+- `src/types.rs` defines the public domain types and errors.
+- `src/lib.rs` keeps the crate root API stable by re-exporting the public
+  functions from their feature modules.
+- `src/tests.rs` contains unit tests; `tests/` contains integration tests.
+
 ## Public API
 
 - `explore_knowledge(&KnowledgeQuery, &[Publication])` validates and
@@ -16,7 +30,7 @@ citation formatting do not make database or network requests.
 - `recommend_citations(&[Publication], &PublicationQuery, limit)` returns
   matching publication references in deterministic relevance order.
 - `export_citations(&[Publication], CitationFormat)` exports APA or BibTeX.
-- `parse_publications(&str)` deserializes JSON publication datasets.
+- `parse_publications(&str)` deserializes publication datasets in JSON or YAML format.
 - `publications_for_species_entity(&[Publication], &Species)` connects shared species to scientific publications.
 - `related_publications(&KnowledgeGraph, &str, &[Publication])` finds related publications in the knowledge graph.
 
@@ -38,3 +52,12 @@ cargo test -p knowledge-citations
 cargo clippy -p knowledge-citations
 cargo doc -p knowledge-citations --no-deps
 ```
+
+## Rubric evidence (Progress 1)
+
+| Criterion | Module 5 evidence | Scope note |
+| --- | --- | --- |
+| GitHub repository (15%) | This crate is part of the `BorneoBiodiverse/kalimantan-bio` repository. | Repository access for the evaluator depends on GitHub permissions and must be confirmed separately. |
+| Module priority (25%) | The plan stages species-to-publication exploration before topic/location analysis, coverage, citation ranking, and graph integration; the crate tests cover the pipeline scenarios. | Prioritization across the full project is a project-level decision, not something this crate can certify alone. |
+| Rustdoc (20%) | Public interfaces and public types have rustdoc; generate with `cargo doc -p knowledge-citations --no-deps`. | Generated documentation must be published or otherwise made accessible to the evaluator. |
+| Inter-module communication (40%) | The API server composes `explore_knowledge` and `export_citations`; the crate also uses shared text, scoring, and statistics utilities. | Cross-module crate dependencies are intentionally prohibited; API composition belongs in `api-server`. |

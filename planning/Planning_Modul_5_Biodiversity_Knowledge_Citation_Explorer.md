@@ -661,12 +661,12 @@ Status saat ini di dokumen: **Rustdoc planned** (belum diklaim verified).
 
 ## 18. Rubrik — Evidence Modul 5
 
-| Rubrik | Evidence di Planning Modul 5 | Bukti Implementasi yang Masih Diperlukan |
+| Rubrik | Evidence di repository saat ini | Status / batas verifikasi |
 | --- | --- | --- |
-| Repositori Github (15%) | Lokasi `crates/knowledge-citations` dan command build/test/rustdoc | Repositori dibuat & diakses dosen |
-| Prioritas Modul (25%) | Prioritas fitur: species↔publication → topic → location → coverage → understudied | Implementasi fitur prioritas |
-| Rustdoc (20%) | Rustdoc diwajibkan untuk semua `pub fn` (Bagian 17.5) | Generate & aksesibel |
-| Komunikasi Antar Module (40%) | Batas `mod`/`pub fn` (17.1–17.2), visibilitas (17.3), matriks komunikasi (17.4) termasuk relasi M1/M2/M3 dari Bagian 13 | Interface diimplementasikan & diuji |
+| Repositori Github (15%) | Crate berada di repository `BorneoBiodiverse/kalimantan-bio`; perintah workspace dan crate tersedia di README. | Kode tersedia di repository. Akses dosen tetap bergantung pada permission GitHub dan perlu dikonfirmasi secara eksternal. |
+| Prioritas Modul (25%) | Tahapan fitur diprioritaskan dari species↔publication, topik/lokasi, coverage/understudied, lalu ranking/sitasi dan knowledge graph (Bagian 4–8); pipeline dan skenario diuji dalam crate. | Implementasi fitur Modul 5 tersedia. Prioritas antar-modul adalah keputusan project-level dan tidak dapat dinilai dari crate ini saja. |
+| Rustdoc (20%) | Seluruh API dan tipe publik didokumentasikan; `cargo doc -p knowledge-citations --no-deps` berhasil menghasilkan dokumentasi. | Pembuatan lokal terverifikasi; publikasi/akses dokumentasi untuk evaluator perlu dipastikan. |
+| Komunikasi Antar Module (40%) | API server memanggil `explore_knowledge` dan `export_citations`; crate menggunakan fungsi shared untuk normalisasi, statistik, dan scoring. Handler dan pipeline memiliki test. | Kontrak Modul 5 ↔ API/shared diimplementasikan dan diuji. Relasi Modul 1/2/3 yang ditandai opsional tetap tidak menjadi dependency langsung; komposisi lintas-crate berada di API server. |
 
 ---
 
@@ -724,4 +724,3 @@ must preserve missing DOI/URL metadata as missing rather than inventing
 bibliographic values. The runtime dependency remains
 `kalimantanbio-shared` only; serialization is limited to module-owned types
 and `tokio` is test-only.
-

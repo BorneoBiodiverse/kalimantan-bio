@@ -1,0 +1,933 @@
+- id: pub-001
+  title: Population dynamics and habitat suitability of Pongo pygmaeus in Gunung Palung National Park
+  abstract_text: We investigated the spatial ecology and population density of Bornean orangutans (Pongo
+    pygmaeus) across fragmented peat swamp and lowland dipterocarp forests in West Kalimantan.
+  publication_year: 2021
+  authors:
+    - id: auth-01
+      name: Budi Santoso
+      affiliation: Universitas Tanjungpura
+    - id: auth-02
+      name: Cheryl Knott
+      affiliation: Boston University
+  venue: Borneo Journal of Biodiversity
+  doi: 10.1016/j.bjb.2021.04.012
+  url: https://doi.org/10.1016/j.bjb.2021.04.012
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ecology
+    - Conservation
+    - Habitat
+  locations:
+    - name: Gunung Palung
+      province: Kalimantan Barat
+      regency: Kayong Utara
+      location_type: ConservationArea
+  citation_count: 15
+- id: pub-002
+  title: Camera trap survey of Neofelis diardi in Bukit Baka Bukit Raya National Park
+  abstract_text: A systematic camera-trapping survey was conducted to estimate relative abundance and
+    activity patterns of the Sunda clouded leopard (Neofelis diardi) in central Borneo.
+  publication_year: 2022
+  authors:
+    - id: auth-03
+      name: Siti Rahmawati
+      affiliation: Balai Taman Nasional Bukit Baka Bukit Raya
+    - id: auth-01
+      name: Budi Santoso
+      affiliation: Universitas Tanjungpura
+  venue: Journal of Tropical Forest Science
+  doi: 10.21894/jtfs.2022.08.005
+  url: https://doi.org/10.21894/jtfs.2022.08.005
+  source_type: JournalArticle
+  species_ids:
+    - 4
+  taxon_names:
+    - Neofelis
+    - Felidae
+    - Carnivora
+  topics:
+    - Conservation
+    - SpeciesIdentification
+  locations:
+    - name: Bukit Baka Bukit Raya
+      province: Kalimantan Barat
+      regency: Melawi
+      location_type: ConservationArea
+  citation_count: 8
+- id: pub-003
+  title: Ecology and host vine specificity of Rafflesia arnoldii in Kayan Mentarang
+  abstract_text: Study of the parasitic relationship and distribution of Rafflesia arnoldii on Tetrastigma
+    hosts in North Kalimantan rainforests.
+  publication_year: 2023
+  authors:
+    - id: auth-04
+      name: Agus Susanto
+      affiliation: Badan Riset dan Inovasi Nasional
+  venue: Flora Malesiana Bulletin
+  doi: 10.1163/fmb.2023.11.002
+  url: https://doi.org/10.1163/fmb.2023.11.002
+  source_type: JournalArticle
+  species_ids:
+    - 5
+  taxon_names:
+    - Rafflesia
+    - Rafflesiaceae
+    - Tetrastigma
+  topics:
+    - Taxonomy
+    - Ecology
+    - Ethnobotany
+  locations:
+    - name: Kayan Mentarang
+      province: Kalimantan Utara
+      regency: Malinau
+      location_type: ConservationArea
+  citation_count: 4
+- id: pub-004
+  title: Community-based conservation and nesting behaviour of Pongo pygmaeus in Danau Sentarum
+  abstract_text: Investigating nesting patterns of Pongo pygmaeus and indigenous Dayak conservation practices
+    in Danau Sentarum National Park wetland complex.
+  publication_year: 2024
+  authors:
+    - id: auth-01
+      name: Budi Santoso
+      affiliation: Universitas Tanjungpura
+    - id: auth-05
+      name: Dewi Lestari
+      affiliation: Universitas Gadjah Mada
+  venue: Conservation Biology in Wallacea & Sundaland
+  doi: 10.1007/cbws.2024.01.003
+  url: https://doi.org/10.1007/cbws.2024.01.003
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+  topics:
+    - Conservation
+    - Ecology
+    - Ethnobotany
+  locations:
+    - name: Danau Sentarum
+      province: Kalimantan Barat
+      regency: Kapuas Hulu
+      location_type: ConservationArea
+  citation_count: 2
+- id: pub-005
+  title: 'Synthetic sample 05: Pongo pygmaeus habitat research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2017
+  authors:
+    - id: sample-auth-05
+      name: Sample Researcher 05
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ecology
+    - Habitat
+  locations:
+    - name: Gunung Palung
+      province: Kalimantan Barat
+      regency: Kayong Utara
+      location_type: ConservationArea
+  citation_count: 0
+- id: pub-006
+  title: 'Synthetic sample 06: Pongo pygmaeus conservation research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2012
+  authors:
+    - id: sample-auth-06
+      name: Sample Researcher 06
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: ConferencePaper
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Conservation
+    - Ecology
+  locations:
+    - name: Danau Sentarum
+      province: Kalimantan Barat
+      regency: Kapuas Hulu
+      location_type: ConservationArea
+  citation_count: 1
+- id: pub-007
+  title: 'Synthetic sample 07: Pongo pygmaeus taxonomy research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2021
+  authors:
+    - id: sample-auth-07
+      name: Sample Researcher 07
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Thesis
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Taxonomy
+    - SpeciesIdentification
+  locations:
+    - name: Bukit Baka Bukit Raya
+      province: Kalimantan Barat
+      regency: Melawi
+      location_type: ConservationArea
+  citation_count: 2
+- id: pub-008
+  title: 'Synthetic sample 08: Pongo pygmaeus ethnobotany research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2010
+  authors:
+    - id: sample-auth-08
+      name: Sample Researcher 08
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Report
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ethnobotany
+    - Conservation
+  locations:
+    - name: Kayan Mentarang
+      province: Kalimantan Utara
+      regency: Malinau
+      location_type: ConservationArea
+  citation_count: 3
+- id: pub-009
+  title: 'Synthetic sample 09: Pongo pygmaeus species identification research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2024
+  authors:
+    - id: sample-auth-09
+      name: Sample Researcher 09
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: BookChapter
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - SpeciesIdentification
+    - Taxonomy
+  locations:
+    - name: Sebangau
+      province: Kalimantan Tengah
+      regency: Pulau Pisau
+      location_type: ConservationArea
+  citation_count: 4
+- id: pub-010
+  title: 'Synthetic sample 10: Pongo pygmaeus habitat research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2015
+  authors:
+    - id: sample-auth-10
+      name: Sample Researcher 10
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Dataset
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Habitat
+    - Ecology
+  locations:
+    - name: Wehea
+      province: Kalimantan Timur
+      regency: Kutai Timur
+      location_type: Forest
+  citation_count: 5
+- id: pub-011
+  title: 'Synthetic sample 11: Pongo pygmaeus conservation research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2018
+  authors:
+    - id: sample-auth-11
+      name: Sample Researcher 11
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Conservation
+    - Ecology
+  locations:
+    - name: Gunung Palung
+      province: Kalimantan Barat
+      regency: Kayong Utara
+      location_type: ConservationArea
+  citation_count: 6
+- id: pub-012
+  title: 'Synthetic sample 12: Pongo pygmaeus taxonomy research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2013
+  authors:
+    - id: sample-auth-12
+      name: Sample Researcher 12
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: ConferencePaper
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Taxonomy
+    - SpeciesIdentification
+  locations:
+    - name: Danau Sentarum
+      province: Kalimantan Barat
+      regency: Kapuas Hulu
+      location_type: ConservationArea
+  citation_count: 7
+- id: pub-013
+  title: 'Synthetic sample 13: Pongo pygmaeus ethnobotany research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2020
+  authors:
+    - id: sample-auth-13
+      name: Sample Researcher 13
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Thesis
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ethnobotany
+    - Conservation
+  locations:
+    - name: Bukit Baka Bukit Raya
+      province: Kalimantan Barat
+      regency: Melawi
+      location_type: ConservationArea
+  citation_count: 8
+- id: pub-014
+  title: 'Synthetic sample 14: Pongo pygmaeus species identification research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2011
+  authors:
+    - id: sample-auth-14
+      name: Sample Researcher 14
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Report
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - SpeciesIdentification
+    - Taxonomy
+  locations:
+    - name: Kayan Mentarang
+      province: Kalimantan Utara
+      regency: Malinau
+      location_type: ConservationArea
+  citation_count: 9
+- id: pub-015
+  title: 'Synthetic sample 15: Pongo pygmaeus habitat research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2019
+  authors:
+    - id: sample-auth-15
+      name: Sample Researcher 15
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: BookChapter
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Habitat
+    - Ecology
+  locations:
+    - name: Sebangau
+      province: Kalimantan Tengah
+      regency: Pulau Pisau
+      location_type: ConservationArea
+  citation_count: 10
+- id: pub-016
+  title: 'Synthetic sample 16: Pongo pygmaeus conservation research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2014
+  authors:
+    - id: sample-auth-16
+      name: Sample Researcher 16
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Dataset
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Conservation
+    - Ecology
+  locations:
+    - name: Wehea
+      province: Kalimantan Timur
+      regency: Kutai Timur
+      location_type: Forest
+  citation_count: 11
+- id: pub-017
+  title: 'Synthetic sample 17: Pongo pygmaeus taxonomy research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2023
+  authors:
+    - id: sample-auth-17
+      name: Sample Researcher 17
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Taxonomy
+    - SpeciesIdentification
+  locations:
+    - name: Gunung Palung
+      province: Kalimantan Barat
+      regency: Kayong Utara
+      location_type: ConservationArea
+  citation_count: 12
+- id: pub-018
+  title: 'Synthetic sample 18: Pongo pygmaeus ethnobotany research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2016
+  authors:
+    - id: sample-auth-18
+      name: Sample Researcher 18
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: ConferencePaper
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ethnobotany
+    - Conservation
+  locations:
+    - name: Danau Sentarum
+      province: Kalimantan Barat
+      regency: Kapuas Hulu
+      location_type: ConservationArea
+  citation_count: 13
+- id: pub-019
+  title: 'Synthetic sample 19: Pongo pygmaeus species identification research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2012
+  authors:
+    - id: sample-auth-19
+      name: Sample Researcher 19
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Thesis
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - SpeciesIdentification
+    - Taxonomy
+  locations:
+    - name: Bukit Baka Bukit Raya
+      province: Kalimantan Barat
+      regency: Melawi
+      location_type: ConservationArea
+  citation_count: 14
+- id: pub-020
+  title: 'Synthetic sample 20: Pongo pygmaeus habitat research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2025
+  authors:
+    - id: sample-auth-20
+      name: Sample Researcher 20
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Report
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Habitat
+    - Ecology
+  locations:
+    - name: Kayan Mentarang
+      province: Kalimantan Utara
+      regency: Malinau
+      location_type: ConservationArea
+  citation_count: 15
+- id: pub-021
+  title: 'Synthetic sample 21: Pongo pygmaeus conservation research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2018
+  authors:
+    - id: sample-auth-21
+      name: Sample Researcher 21
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: BookChapter
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Conservation
+    - Ecology
+  locations:
+    - name: Sebangau
+      province: Kalimantan Tengah
+      regency: Pulau Pisau
+      location_type: ConservationArea
+  citation_count: 16
+- id: pub-022
+  title: 'Synthetic sample 22: Pongo pygmaeus taxonomy research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2010
+  authors:
+    - id: sample-auth-22
+      name: Sample Researcher 22
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Dataset
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Taxonomy
+    - SpeciesIdentification
+  locations:
+    - name: Wehea
+      province: Kalimantan Timur
+      regency: Kutai Timur
+      location_type: Forest
+  citation_count: 17
+- id: pub-023
+  title: 'Synthetic sample 23: Pongo pygmaeus ethnobotany research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2022
+  authors:
+    - id: sample-auth-23
+      name: Sample Researcher 23
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ethnobotany
+    - Conservation
+  locations:
+    - name: Gunung Palung
+      province: Kalimantan Barat
+      regency: Kayong Utara
+      location_type: ConservationArea
+  citation_count: 18
+- id: pub-024
+  title: 'Synthetic sample 24: Pongo pygmaeus species identification research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2015
+  authors:
+    - id: sample-auth-24
+      name: Sample Researcher 24
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: ConferencePaper
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - SpeciesIdentification
+    - Taxonomy
+  locations:
+    - name: Danau Sentarum
+      province: Kalimantan Barat
+      regency: Kapuas Hulu
+      location_type: ConservationArea
+  citation_count: 19
+- id: pub-025
+  title: 'Synthetic sample 25: Pongo pygmaeus habitat research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2017
+  authors:
+    - id: sample-auth-25
+      name: Sample Researcher 25
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Thesis
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Habitat
+    - Ecology
+  locations:
+    - name: Bukit Baka Bukit Raya
+      province: Kalimantan Barat
+      regency: Melawi
+      location_type: ConservationArea
+  citation_count: 20
+- id: pub-026
+  title: 'Synthetic sample 26: Pongo pygmaeus conservation research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2021
+  authors:
+    - id: sample-auth-26
+      name: Sample Researcher 26
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Report
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Conservation
+    - Ecology
+  locations:
+    - name: Kayan Mentarang
+      province: Kalimantan Utara
+      regency: Malinau
+      location_type: ConservationArea
+  citation_count: 21
+- id: pub-027
+  title: 'Synthetic sample 27: Pongo pygmaeus taxonomy research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2013
+  authors:
+    - id: sample-auth-27
+      name: Sample Researcher 27
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: BookChapter
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Taxonomy
+    - SpeciesIdentification
+  locations:
+    - name: Sebangau
+      province: Kalimantan Tengah
+      regency: Pulau Pisau
+      location_type: ConservationArea
+  citation_count: 22
+- id: pub-028
+  title: 'Synthetic sample 28: Pongo pygmaeus ethnobotany research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2024
+  authors:
+    - id: sample-auth-28
+      name: Sample Researcher 28
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Dataset
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ethnobotany
+    - Conservation
+  locations:
+    - name: Wehea
+      province: Kalimantan Timur
+      regency: Kutai Timur
+      location_type: Forest
+  citation_count: 23
+- id: pub-029
+  title: 'Synthetic sample 29: Pongo pygmaeus species identification research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2011
+  authors:
+    - id: sample-auth-29
+      name: Sample Researcher 29
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: JournalArticle
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - SpeciesIdentification
+    - Taxonomy
+  locations:
+    - name: Gunung Palung
+      province: Kalimantan Barat
+      regency: Kayong Utara
+      location_type: ConservationArea
+  citation_count: 24
+- id: pub-030
+  title: 'Synthetic sample 30: Pongo pygmaeus habitat research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2019
+  authors:
+    - id: sample-auth-30
+      name: Sample Researcher 30
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: ConferencePaper
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Habitat
+    - Ecology
+  locations:
+    - name: Danau Sentarum
+      province: Kalimantan Barat
+      regency: Kapuas Hulu
+      location_type: ConservationArea
+  citation_count: 25
+- id: pub-031
+  title: 'Synthetic sample 31: Pongo pygmaeus conservation research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2016
+  authors:
+    - id: sample-auth-31
+      name: Sample Researcher 31
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Thesis
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Conservation
+    - Ecology
+  locations:
+    - name: Bukit Baka Bukit Raya
+      province: Kalimantan Barat
+      regency: Melawi
+      location_type: ConservationArea
+  citation_count: 26
+- id: pub-032
+  title: 'Synthetic sample 32: Pongo pygmaeus taxonomy research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2023
+  authors:
+    - id: sample-auth-32
+      name: Sample Researcher 32
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Report
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Taxonomy
+    - SpeciesIdentification
+  locations:
+    - name: Kayan Mentarang
+      province: Kalimantan Utara
+      regency: Malinau
+      location_type: ConservationArea
+  citation_count: 27
+- id: pub-033
+  title: 'Synthetic sample 33: Pongo pygmaeus ethnobotany research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2020
+  authors:
+    - id: sample-auth-33
+      name: Sample Researcher 33
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: BookChapter
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - Ethnobotany
+    - Conservation
+  locations:
+    - name: Sebangau
+      province: Kalimantan Tengah
+      regency: Pulau Pisau
+      location_type: ConservationArea
+  citation_count: 28
+- id: pub-034
+  title: 'Synthetic sample 34: Pongo pygmaeus species identification research'
+  abstract_text: Synthetic fixture record for testing biodiversity citation exploration.
+  publication_year: 2014
+  authors:
+    - id: sample-auth-34
+      name: Sample Researcher 34
+      affiliation: Sample Institution
+  venue: Synthetic Biodiversity Dataset
+  doi: null
+  url: null
+  source_type: Dataset
+  species_ids:
+    - 1
+  taxon_names:
+    - Pongo
+    - Hominidae
+    - Primates
+  topics:
+    - SpeciesIdentification
+    - Taxonomy
+  locations:
+    - name: Wehea
+      province: Kalimantan Timur
+      regency: Kutai Timur
+      location_type: Forest
+  citation_count: 29

@@ -3,19 +3,39 @@
 use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::response::Json;
+use kalimantanbio_shared::text::normalize_text;
 use knowledge_citations::types::{
-    CitationFormat, KnowledgeQuery, ModuleError, Publication, ResearchTopic,
+    CitationFormat, KnowledgeQuery, ModuleError, Publication, ResearchTopic, SourceType,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
+
+const DEFAULT_PUBLICATIONS_LIMIT: usize = 50;
+const MAX_PUBLICATIONS_LIMIT: usize = 50;
 
 /// Query parameters for the publications endpoint.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PublicationParams {
+    /// Free-text search across titles, abstracts, authors, and venues.
+    #[serde(alias = "text")]
+    pub q: Option<String>,
     /// Species identifier filter.
     pub species_id: Option<u64>,
+    /// Taxon name filter.
+    pub taxon_name: Option<String>,
     /// Research topic filter.
     pub topic: Option<String>,
+    /// Study location filter.
+    pub location: Option<String>,
+    /// Earliest publication year.
+    pub year_from: Option<u16>,
+    /// Latest publication year.
+    pub year_to: Option<u16>,
+    /// Publication source type.
+    pub source_type: Option<String>,
+    /// Maximum number of returned publications.
+    pub limit: Option<usize>,
 }
 
 /// Query parameters for the citations export endpoint.
@@ -29,93 +49,300 @@ pub struct CitationParams {
 
 /// Map knowledge-module errors to the HTTP response used by these routes.
 fn map_error(error: ModuleError) -> (StatusCode, Json<Value>) {
-    let (status, message) = match error {
-        ModuleError::Parse(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
-        ModuleError::Validation(message) => (StatusCode::BAD_REQUEST, message),
-        ModuleError::Empty(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
-        ModuleError::NotFound(message) => (StatusCode::NOT_FOUND, message),
+    let (status, code, message, frontend_message) = match error {
+        ModuleError::Parse(message) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "PARSE_ERROR",
+            message.clone(),
+            format!("The publication payload could not be parsed. Please check the request body or fixture data. Details: {message}"),
+        ),
+        ModuleError::Validation(message) => (
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_ERROR",
+            message.clone(),
+            format!("The request parameters are invalid. {message}"),
+        ),
+        ModuleError::Empty(message) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "DATA_UNAVAILABLE",
+            message.clone(),
+            format!("No publication data is available right now. {message}"),
+        ),
+        ModuleError::NotFound(message) => (
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            message.clone(),
+            format!("The requested publication or record was not found. {message}"),
+        ),
     };
-    (status, Json(json!({ "status": "error", "error": message })))
+    (
+        status,
+        Json(json!({
+            "status": "error",
+            "error": {
+                "code": code,
+                "message": message,
+                "frontend_message": frontend_message,
+            },
+        })),
+    )
+}
+
+fn parse_topic(topic: String) -> ResearchTopic {
+    match topic.to_lowercase().as_str() {
+        "taxonomy" => ResearchTopic::Taxonomy,
+        "ecology" => ResearchTopic::Ecology,
+        "conservation" => ResearchTopic::Conservation,
+        "ethnobotany" => ResearchTopic::Ethnobotany,
+        "habitat" => ResearchTopic::Habitat,
+        "speciesidentification" | "species_identification" | "species identification" => {
+            ResearchTopic::SpeciesIdentification
+        }
+        _ => ResearchTopic::Other(topic),
+    }
+}
+
+fn parse_source_type(source_type: &str) -> Option<SourceType> {
+    match source_type.to_lowercase().as_str() {
+        "journal_article" | "journalarticle" => Some(SourceType::JournalArticle),
+        "conference_paper" | "conferencepaper" => Some(SourceType::ConferencePaper),
+        "thesis" => Some(SourceType::Thesis),
+        "report" => Some(SourceType::Report),
+        "book_chapter" | "bookchapter" => Some(SourceType::BookChapter),
+        "dataset" => Some(SourceType::Dataset),
+        _ => None,
+    }
+}
+
+fn unique_publication_count(publications: &[Publication]) -> usize {
+    let mut ids = HashSet::new();
+    let mut dois = HashSet::new();
+    let mut titles = HashSet::new();
+
+    publications
+        .iter()
+        .filter(|publication| {
+            let id = normalize_text(&publication.id);
+            let doi = publication
+                .doi
+                .as_deref()
+                .map(normalize_text)
+                .filter(|value| !value.is_empty());
+            let title = (
+                normalize_text(&publication.title),
+                publication.publication_year,
+            );
+            if ids.contains(&id)
+                || doi.as_ref().is_some_and(|value| dois.contains(value))
+                || titles.contains(&title)
+            {
+                return false;
+            }
+            ids.insert(id);
+            if let Some(doi) = doi {
+                dois.insert(doi);
+            }
+            titles.insert(title);
+            true
+        })
+        .count()
+}
+
+fn format_report(
+    report: &knowledge_citations::types::KnowledgeReport,
+    publications: &[Publication],
+    limit: usize,
+) -> Value {
+    let total_input = publications.len();
+    let total_valid = unique_publication_count(publications);
+    let ranked_publications: Vec<Value> = report
+        .ranked_publications
+        .iter()
+        .take(limit)
+        .map(|publication| json!({ "score": null, "publication": publication }))
+        .collect();
+    let topic_distribution: Vec<Value> = report
+        .topic_distribution
+        .iter()
+        .map(|(label, count)| json!({ "label": label, "count": count }))
+        .collect();
+    let location_distribution: Vec<Value> = report
+        .location_distribution
+        .iter()
+        .map(|(label, count)| json!({ "label": label, "count": count }))
+        .collect();
+    let understudied_ids: HashSet<String> = report
+        .understudied_species
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let understudied: Vec<Value> = report
+        .coverage
+        .iter()
+        .filter(|record| understudied_ids.contains(&record.entity_name))
+        .map(|record| json!(record))
+        .collect();
+    json!({
+        "total_input": total_input,
+        "duplicates_removed": total_input - total_valid,
+        "total_valid": total_valid,
+        "matched_count": report.ranked_publications.len(),
+        "ranked_publications": ranked_publications,
+        "timeline": report.timeline,
+        "topic_distribution": topic_distribution,
+        "location_distribution": location_distribution,
+        "coverage": report.coverage,
+        "coverage_score": report.coverage_score,
+        "understudied": understudied,
+        "graph": report.graph,
+    })
 }
 
 /// `GET /api/v1/publications`
 ///
-/// Composes `knowledge_citations::explore_knowledge`.
-///
-/// # Arguments
-///
-/// * `params` - Publication filter parameters.
-///
-/// # Returns
-///
-/// A JSON response with the knowledge exploration report.
+/// Composes `knowledge_citations::explore_knowledge` and returns the report
+/// shape consumed by the Django Knowledge Explorer.
 pub async fn get_publications(
     Query(params): Query<PublicationParams>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let limit = params
+        .limit
+        .unwrap_or(DEFAULT_PUBLICATIONS_LIMIT)
+        .min(MAX_PUBLICATIONS_LIMIT);
+    if limit == 0 {
+        return Err(map_error(ModuleError::Validation(
+            "limit must be greater than zero".to_string(),
+        )));
+    }
+
+    if let (Some(year_from), Some(year_to)) = (params.year_from, params.year_to) {
+        if year_from > year_to {
+            return Err(map_error(ModuleError::Validation(
+                "year_from cannot be greater than year_to".to_string(),
+            )));
+        }
+    }
+
+    let q = params
+        .q
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let source_type = match params.source_type.as_deref() {
+        Some(value) => Some(parse_source_type(value).ok_or_else(|| {
+            map_error(ModuleError::Validation(format!(
+                "unsupported source_type: {value}"
+            )))
+        })?),
+        None => None,
+    };
+    let topic = params.topic.map(parse_topic);
     let query = KnowledgeQuery {
-        species_ids: params.species_id.map(|id| vec![id]).unwrap_or_default(),
-        topic: params
-            .topic
-            .map(|topic| match topic.to_lowercase().as_str() {
-                "taxonomy" => ResearchTopic::Taxonomy,
-                "ecology" => ResearchTopic::Ecology,
-                "conservation" => ResearchTopic::Conservation,
-                "ethnobotany" => ResearchTopic::Ethnobotany,
-                "habitat" => ResearchTopic::Habitat,
-                "speciesidentification" | "species identification" => {
-                    ResearchTopic::SpeciesIdentification
-                }
-                _ => ResearchTopic::Other(topic),
-            }),
+        text: q,
+        species_ids: params.species_id.into_iter().collect(),
+        taxon_name: params.taxon_name.clone(),
+        topic,
+        location: params.location.clone(),
+        year_from: params.year_from,
+        year_to: params.year_to,
+        source_type,
         ..Default::default()
     };
     let raw = include_str!("../../../knowledge-citations/fixtures/publications.json");
     let publications: Vec<Publication> =
         knowledge_citations::parse_publications(raw).map_err(map_error)?;
     match knowledge_citations::explore_knowledge(&query, &publications) {
-        Ok(report) => Ok(Json(json!({ "status": "success", "data": report }))),
+        Ok(report) => {
+            let displayed = report.ranked_publications.len().min(limit);
+            let message = if report.ranked_publications.is_empty() {
+                "No publications matched the current filters. Try broadening the search criteria."
+                    .to_string()
+            } else {
+                format!(
+                    "Showing {} of {} matching publications.",
+                    displayed,
+                    report.ranked_publications.len()
+                )
+            };
+            let data = format_report(&report, &publications, limit);
+            Ok(Json(json!({
+                "status": "success",
+                "data": data,
+                "metadata": {
+                    "count": displayed,
+                    "total": report.ranked_publications.len(),
+                    "limit": limit,
+                    "message": message,
+                },
+            })))
+        }
         Err(error) => Err(map_error(error)),
     }
 }
-
 /// `GET /api/v1/citations`
 ///
-/// Composes `knowledge_citations::recommend_citations` and
-/// `knowledge_citations::export_citations`.
-///
-/// # Arguments
-///
-/// * `params` - Citation format and publication filter parameters.
-///
-/// # Returns
-///
-/// A JSON response with exported citations, or a mapped error response if the
-/// publication fixture cannot be parsed.
+/// Returns exported APA or BibTeX citations as a text value in the standard
+/// success envelope.
 pub async fn export_citations(
     Query(params): Query<CitationParams>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let format = match params
+        .format
+        .as_deref()
+        .unwrap_or("apa")
+        .to_lowercase()
+        .as_str()
+    {
+        "apa" => CitationFormat::Apa,
+        "bibtex" => CitationFormat::Bibtex,
+        value => {
+            return Err(map_error(ModuleError::Validation(format!(
+                "unsupported citation format: {value}"
+            ))));
+        }
+    };
     let raw = include_str!("../../../knowledge-citations/fixtures/publications.json");
     let all_publications = knowledge_citations::parse_publications(raw).map_err(map_error)?;
     let publications: Vec<Publication> = if let Some(ref ids_str) = params.publication_ids {
-        let requested_ids: std::collections::HashSet<&str> =
-            ids_str.split(',').map(str::trim).collect();
-        all_publications
+        let requested_ids: HashSet<&str> = ids_str
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .collect();
+        if requested_ids.is_empty() {
+            return Err(map_error(ModuleError::Validation(
+                "publication_ids must include at least one valid identifier".to_string(),
+            )));
+        }
+        let selected = all_publications
             .into_iter()
-            .filter(|p| requested_ids.contains(p.id.as_str()))
-            .collect()
+            .filter(|publication| requested_ids.contains(publication.id.as_str()))
+            .collect::<Vec<_>>();
+        if selected.is_empty() {
+            return Err(map_error(ModuleError::NotFound(
+                "No matching publication IDs were found. Please verify the IDs before exporting citations.".to_string(),
+            )));
+        }
+        selected
     } else {
         all_publications
     };
-    let format = match params.format.as_deref() {
-        Some("bibtex") => CitationFormat::Bibtex,
-        _ => CitationFormat::Apa,
-    };
+    if publications.is_empty() {
+        return Err(map_error(ModuleError::Empty(
+            "No publication records are available to export as citations.".to_string(),
+        )));
+    }
     let citations = knowledge_citations::export_citations(&publications, format);
+    let format_name = match format {
+        CitationFormat::Apa => "apa",
+        CitationFormat::Bibtex => "bibtex",
+    };
     Ok(Json(json!({
         "status": "success",
-        "data": {
-            "citations": citations,
-            "requested": params.publication_ids,
+        "data": citations,
+        "metadata": {
+            "count": publications.len(),
+            "format": format_name,
+            "message": format!("Generated {} citation(s) in {format_name} format.", publications.len()),
         },
     })))
 }
@@ -130,6 +357,151 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body.0["status"], "error");
-        assert_eq!(body.0["error"], "invalid JSON");
+        assert_eq!(body.0["error"]["code"], "PARSE_ERROR");
+        assert_eq!(body.0["error"]["message"], "invalid JSON");
+        assert!(body.0["error"]["frontend_message"]
+            .as_str()
+            .unwrap()
+            .contains("publication payload"));
+    }
+
+    #[tokio::test]
+    async fn publications_returns_django_explorer_report_shape() {
+        let result = get_publications(Query(PublicationParams {
+            q: None,
+            species_id: None,
+            taxon_name: None,
+            topic: None,
+            location: None,
+            year_from: None,
+            year_to: None,
+            source_type: None,
+            limit: Some(50),
+        }))
+        .await
+        .expect("fixture query succeeds");
+        let body = result.0;
+        let data = &body["data"];
+
+        assert_eq!(body["status"], "success");
+        assert!(data["total_input"].is_number());
+        assert!(data["duplicates_removed"].is_number());
+        assert!(data["total_valid"].is_number());
+        assert!(data["matched_count"].is_number());
+        assert!(data["ranked_publications"].is_array());
+        assert!(data["topic_distribution"][0]["label"].is_string());
+        assert!(data["location_distribution"][0]["count"].is_number());
+        assert!(data["coverage"][0]["entity_name"].is_string());
+        assert!(data["understudied"].is_array());
+        assert!(data["timeline"].is_object());
+        assert!(data["graph"]["nodes"].is_array());
+        assert!(data["graph"]["edges"].is_array());
+        assert_eq!(data["ranked_publications"][0]["score"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn publications_applies_filters_and_rejects_bad_source_type() {
+        let filtered = get_publications(Query(PublicationParams {
+            q: Some("orangutan".to_string()),
+            species_id: Some(1),
+            taxon_name: None,
+            topic: Some("ecology".to_string()),
+            location: None,
+            year_from: Some(2020),
+            year_to: Some(2025),
+            source_type: Some("journal_article".to_string()),
+            limit: Some(10),
+        }))
+        .await
+        .expect("valid filters succeed");
+        assert_eq!(filtered.0["data"]["matched_count"], 1);
+        assert_eq!(
+            filtered.0["data"]["ranked_publications"][0]["publication"]["id"],
+            "pub-001"
+        );
+
+        let invalid = get_publications(Query(PublicationParams {
+            q: None,
+            species_id: None,
+            taxon_name: None,
+            topic: None,
+            location: None,
+            year_from: None,
+            year_to: None,
+            source_type: Some("magazine".to_string()),
+            limit: None,
+        }))
+        .await
+        .expect_err("unknown source type is rejected");
+        assert_eq!(invalid.0, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid.1 .0["error"]["code"], "VALIDATION_ERROR");
+        assert!(invalid.1 .0["error"]["frontend_message"].is_string());
+    }
+
+    #[tokio::test]
+    async fn publications_reject_invalid_year_range_with_validation_error() {
+        let result = get_publications(Query(PublicationParams {
+            q: None,
+            species_id: None,
+            taxon_name: None,
+            topic: None,
+            location: None,
+            year_from: Some(2028),
+            year_to: Some(2020),
+            source_type: None,
+            limit: Some(10),
+        }))
+        .await
+        .expect_err("year range is rejected");
+        assert_eq!(result.0, StatusCode::BAD_REQUEST);
+        assert_eq!(result.1 .0["error"]["code"], "VALIDATION_ERROR");
+        assert!(result.1 .0["error"]["frontend_message"].is_string());
+    }
+
+    #[tokio::test]
+    async fn citation_export_returns_text_in_success_envelope() {
+        let result = export_citations(Query(CitationParams {
+            format: Some("apa".to_string()),
+            publication_ids: Some("pub-001".to_string()),
+        }))
+        .await
+        .expect("known publication exports");
+        assert_eq!(result.0["status"], "success");
+        assert!(result.0["data"]
+            .as_str()
+            .unwrap()
+            .contains("Population dynamics"));
+        assert!(result.0["metadata"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Generated"));
+    }
+
+    #[tokio::test]
+    async fn citation_export_rejects_unknown_format() {
+        let result = export_citations(Query(CitationParams {
+            format: Some("ris".to_string()),
+            publication_ids: None,
+        }))
+        .await
+        .expect_err("unknown format is rejected");
+        assert_eq!(result.0, StatusCode::BAD_REQUEST);
+        assert_eq!(result.1 .0["error"]["code"], "VALIDATION_ERROR");
+    }
+
+    #[tokio::test]
+    async fn citation_export_rejects_unknown_publication_id() {
+        let result = export_citations(Query(CitationParams {
+            format: Some("apa".to_string()),
+            publication_ids: Some("pub-does-not-exist".to_string()),
+        }))
+        .await
+        .expect_err("unknown publication id is rejected");
+        assert_eq!(result.0, StatusCode::NOT_FOUND);
+        assert_eq!(result.1 .0["error"]["code"], "NOT_FOUND");
+        assert!(result.1 .0["error"]["frontend_message"]
+            .as_str()
+            .unwrap()
+            .contains("not found"));
     }
 }

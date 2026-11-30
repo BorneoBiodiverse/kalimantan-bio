@@ -2,7 +2,7 @@
 
 Unified Axum API server for KalimantanBio. Exposes the planned routes of all five modules and composes their `pub fn` interfaces at the application layer.
 
-> **Status: interface scaffold — implementation pending.** Handlers call module stub functions and will panic at runtime until the modules are implemented.
+> **Status: partial implementation.** Several module handlers still call scaffold functions; the relationships and knowledge routes have working fixture-backed implementations.
 
 ## Routes
 
@@ -18,6 +18,42 @@ Unified Axum API server for KalimantanBio. Exposes the planned routes of all fiv
 | `GET /api/v1/compare` | 4 — Comparative Species Explorer |
 | `GET /api/v1/publications` | 5 — Biodiversity Knowledge & Citation Explorer |
 | `GET /api/v1/citations` | 5 — Biodiversity Knowledge & Citation Explorer |
+
+## Module 5: knowledge and citations
+
+`GET /api/v1/publications` returns the report envelope consumed by the Django
+Knowledge Explorer. It accepts the same filters as the UI:
+
+| Parameter | Meaning |
+| --- | --- |
+| `q` | Search publication text |
+| `species_id` | Filter by species identifier |
+| `taxon_name` | Filter by taxon |
+| `topic` | Filter by research topic |
+| `location` | Filter by study location |
+| `year_from`, `year_to` | Inclusive publication year range |
+| `source_type` | `journal_article`, `conference_paper`, `thesis`, `report`, `book_chapter`, or `dataset` |
+| `limit` | Maximum number of returned publications (default 50, capped at 50) |
+
+The success response contains `status`, `data`, and `metadata`. `data` includes
+corpus counts, ranked publications, timeline, topic/location distributions,
+species coverage, understudied species, and graph nodes/edges. The fixture
+pipeline does not expose a relevance score, so each publication's `score` is
+`null`. `metadata.message` gives the frontend a display-ready result summary,
+including guidance when no publications match.
+
+`GET /api/v1/citations?publication_ids=pub-001&format=apa` returns the exported
+APA or BibTeX text as `data` in the same envelope. Its metadata includes the
+format, count, and a display-ready message.
+
+Errors use `{"status":"error","error":{"code":"...","message":"...","frontend_message":"..."}}`.
+Invalid filters and formats return `400`; malformed publication data returns
+`422`; an unknown requested publication ID returns `404`; unavailable data
+returns `503`. The frontend can display `error.frontend_message` and use
+`error.code` for handling.
+
+The endpoint currently reads the bundled
+`crates/knowledge-citations/fixtures/publications.json` fixture.
 
 ## Module 2: relationships endpoint
 

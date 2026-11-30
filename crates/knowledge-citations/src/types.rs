@@ -173,7 +173,7 @@ pub struct KnowledgeQuery {
 /// Combined input for the full knowledge exploration pipeline (§9).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct KnowledgeInput {
-    /// Raw JSON publication dataset or fixture content.
+    /// Raw JSON or YAML publication dataset or fixture content.
     pub raw_publications: String,
     /// Exploration query filter criteria.
     pub query: KnowledgeQuery,
