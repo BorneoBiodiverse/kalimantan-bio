@@ -929,7 +929,7 @@ Module 4 - Comparison:
   GET  /api/v1/compare?species_ids={id1,id2,id3}
 
 Module 5 - Knowledge:
-  GET  /api/v1/publications?species_id={id}&topic={topic}
+  GET /api/v1/publications?species_id={id}&topic={topic}&q={text}&taxon_name={name}&location={loc}&year_from={y}&year_to={y}&source_type={type}&limit={n}
   GET  /api/v1/citations?publication_ids={ids}&format={apa|bibtex}
 ```
 
