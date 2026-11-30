@@ -335,6 +335,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn species_identification_underscore_topic_is_accepted() {
+        assert_eq!(
+            parse_topic(String::from("species_identification")),
+            ResearchTopic::SpeciesIdentification
+        );
+    }
+
+    #[test]
     fn parse_error_maps_to_internal_server_error() {
         let (status, body) = map_error(ModuleError::Parse(String::from("invalid JSON")));
 
