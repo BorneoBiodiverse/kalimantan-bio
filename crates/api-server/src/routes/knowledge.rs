@@ -10,6 +10,7 @@ use knowledge_citations::types::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEFAULT_PUBLICATIONS_LIMIT: usize = 50;
 const MAX_PUBLICATIONS_LIMIT: usize = 50;
@@ -100,6 +101,40 @@ fn parse_topic(topic: String) -> ResearchTopic {
         }
         _ => ResearchTopic::Other(topic),
     }
+}
+
+fn utc_timestamp() -> String {
+    let unix_seconds = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(duration) => i128::from(duration.as_secs()),
+        Err(error) => {
+            let duration = error.duration();
+            -i128::from(duration.as_secs()) - i128::from(duration.subsec_nanos() != 0)
+        }
+    };
+    let days = unix_seconds.div_euclid(86_400);
+    let seconds_of_day = unix_seconds.rem_euclid(86_400);
+
+    let shifted_days = days + 719_468;
+    let era = if shifted_days >= 0 {
+        shifted_days
+    } else {
+        shifted_days - 146_096
+    }
+    .div_euclid(146_097);
+    let day_of_era = shifted_days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_part = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
+    let month = month_part + if month_part < 10 { 3 } else { -9 };
+    let year = year + i128::from(month <= 2);
+    let hour = seconds_of_day / 3_600;
+    let minute = seconds_of_day % 3_600 / 60;
+    let second = seconds_of_day % 60;
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 fn parse_source_type(source_type: &str) -> Option<SourceType> {
@@ -253,25 +288,13 @@ pub async fn get_publications(
     match knowledge_citations::explore_knowledge(&query, &publications) {
         Ok(report) => {
             let displayed = report.ranked_publications.len().min(limit);
-            let message = if report.ranked_publications.is_empty() {
-                "No publications matched the current filters. Try broadening the search criteria."
-                    .to_string()
-            } else {
-                format!(
-                    "Showing {} of {} matching publications.",
-                    displayed,
-                    report.ranked_publications.len()
-                )
-            };
             let data = format_report(&report, &publications, limit);
             Ok(Json(json!({
                 "status": "success",
                 "data": data,
                 "metadata": {
                     "count": displayed,
-                    "total": report.ranked_publications.len(),
-                    "limit": limit,
-                    "message": message,
+                    "timestamp": utc_timestamp(),
                 },
             })))
         }
@@ -332,17 +355,12 @@ pub async fn export_citations(
         )));
     }
     let citations = knowledge_citations::export_citations(&publications, format);
-    let format_name = match format {
-        CitationFormat::Apa => "apa",
-        CitationFormat::Bibtex => "bibtex",
-    };
     Ok(Json(json!({
         "status": "success",
         "data": citations,
         "metadata": {
             "count": publications.len(),
-            "format": format_name,
-            "message": format!("Generated {} citation(s) in {format_name} format.", publications.len()),
+            "timestamp": utc_timestamp(),
         },
     })))
 }
@@ -397,6 +415,14 @@ mod tests {
         assert!(data["graph"]["nodes"].is_array());
         assert!(data["graph"]["edges"].is_array());
         assert_eq!(data["ranked_publications"][0]["score"], Value::Null);
+        assert_eq!(
+            body["metadata"]["count"].as_u64(),
+            Some(data["ranked_publications"].as_array().unwrap().len() as u64)
+        );
+        assert!(body["metadata"]["timestamp"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
     }
 
     #[tokio::test]
@@ -467,14 +493,16 @@ mod tests {
         .await
         .expect("known publication exports");
         assert_eq!(result.0["status"], "success");
+        assert_eq!(result.0["metadata"]["count"], 1);
+        assert!(result.0["metadata"]["timestamp"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
         assert!(result.0["data"]
             .as_str()
             .unwrap()
             .contains("Population dynamics"));
-        assert!(result.0["metadata"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("Generated"));
+        assert_eq!(result.0["metadata"].as_object().unwrap().len(), 2);
     }
 
     #[tokio::test]
