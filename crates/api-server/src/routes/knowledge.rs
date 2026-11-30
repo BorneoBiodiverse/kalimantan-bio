@@ -268,8 +268,8 @@ pub async fn get_publications(
 }
 /// `GET /api/v1/citations`
 ///
-/// Returns exported APA or BibTeX citations as a text value in the standard
-/// success envelope.
+/// Calls `knowledge_citations::export_citations` and returns the APA or BibTeX
+/// output as a JSON string inside the success envelope.
 pub async fn export_citations(
     Query(params): Query<CitationParams>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -496,6 +496,7 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with('Z'));
+        assert!(result.0["data"].is_string());
         assert!(result.0["data"]
             .as_str()
             .unwrap()
