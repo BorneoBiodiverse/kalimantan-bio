@@ -449,6 +449,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn publications_preserves_default_and_clamped_limit_rules() {
+        let default_limit = get_publications(Query(PublicationParams {
+            q: None,
+            species_id: None,
+            taxon_name: None,
+            topic: None,
+            location: None,
+            year_from: None,
+            year_to: None,
+            source_type: None,
+            limit: None,
+        }))
+        .await
+        .expect("default limit succeeds");
+        let over_max_limit = get_publications(Query(PublicationParams {
+            q: None,
+            species_id: None,
+            taxon_name: None,
+            topic: None,
+            location: None,
+            year_from: None,
+            year_to: None,
+            source_type: None,
+            limit: Some(usize::MAX),
+        }))
+        .await
+        .expect("over-maximum limit is capped");
+        assert_eq!(
+            default_limit.0["metadata"]["count"],
+            over_max_limit.0["metadata"]["count"]
+        );
+        assert!(over_max_limit.0["metadata"]["count"].as_u64().unwrap() <= 50);
+
+        let zero_limit = get_publications(Query(PublicationParams {
+            q: None,
+            species_id: None,
+            taxon_name: None,
+            topic: None,
+            location: None,
+            year_from: None,
+            year_to: None,
+            source_type: None,
+            limit: Some(0),
+        }))
+        .await
+        .expect_err("zero limit is rejected");
+        assert_eq!(zero_limit.0, StatusCode::BAD_REQUEST);
+        assert_eq!(zero_limit.1 .0["error"]["code"], "VALIDATION_ERROR");
+    }
+
+    #[tokio::test]
     async fn citation_export_returns_text_in_success_envelope() {
         let result = export_citations(Query(CitationParams {
             format: Some("apa".to_string()),
