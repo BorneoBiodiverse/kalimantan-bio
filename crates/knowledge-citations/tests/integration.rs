@@ -44,6 +44,10 @@ fn test_end_to_end_knowledge_exploration_flow() {
         .understudied
         .iter()
         .any(|record| record.entity_name == "5"));
+    assert!(report
+        .ranked_publications
+        .iter()
+        .all(|ranked| ranked.score.is_finite()));
 
     // Verify graph construction
     assert!(report.graph.nodes.iter().any(|node| node.id == "species:1"));

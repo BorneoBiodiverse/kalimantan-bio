@@ -228,11 +228,20 @@ pub struct KnowledgeNetwork {
 /// Alias for `KnowledgeNetwork` to match the planning specification.
 pub type KnowledgeGraph = KnowledgeNetwork;
 
+/// A publication paired with its relevance score for a knowledge query.
+#[derive(Debug, Clone, Serialize)]
+pub struct RankedPublication {
+    /// The publication record.
+    pub publication: Publication,
+    /// Relevance score produced by the publication-ranking pipeline.
+    pub score: f64,
+}
+
 /// Full knowledge exploration report.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct KnowledgeReport {
     /// Publications ordered by relevance.
-    pub ranked_publications: Vec<Publication>,
+    pub ranked_publications: Vec<RankedPublication>,
     /// Research output timeline per year.
     pub timeline: std::collections::BTreeMap<u16, usize>,
     /// Publication counts by research topic.

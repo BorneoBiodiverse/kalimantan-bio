@@ -17,7 +17,7 @@ use crate::timeline::{
 use crate::types::{
     KnowledgeEdge, KnowledgeGraph, KnowledgeInput, KnowledgeNetwork, KnowledgeNode,
     KnowledgeNodeKind, KnowledgeQuery, KnowledgeReport, ModuleError, Publication, PublicationQuery,
-    ResearchTopic,
+    RankedPublication, ResearchTopic,
 };
 
 /// Explore biodiversity knowledge across the supplied publications.
@@ -145,7 +145,10 @@ pub fn explore_knowledge(
     Ok(KnowledgeReport {
         ranked_publications: ranked
             .into_iter()
-            .map(|(publication, _)| publication.clone())
+            .map(|(publication, score)| RankedPublication {
+                publication: publication.clone(),
+                score,
+            })
             .collect(),
         timeline,
         topic_distribution,

@@ -66,12 +66,13 @@ fn explores_and_reports_timeline_coverage_and_network() {
         ),
     ];
     let query = KnowledgeQuery {
+        text: Some(String::from("Forest ecology")),
         species_ids: vec![1, 2],
         ..KnowledgeQuery::default()
     };
 
     let report = explore_knowledge(&query, &items).expect("valid exploration");
-    assert_eq!(report.ranked_publications.len(), 2);
+    assert_eq!(report.ranked_publications.len(), 1);
     assert_eq!(report.timeline.get(&2020), Some(&1));
     assert_eq!(report.timeline.get(&2022), Some(&1));
     assert_eq!(report.topic_distribution.get("Ecology"), Some(&1));
@@ -80,6 +81,8 @@ fn explores_and_reports_timeline_coverage_and_network() {
     assert_eq!(report.understudied.len(), 1);
     assert_eq!(report.understudied[0].entity_name, "2");
     assert_eq!(report.understudied[0].publication_count, 0);
+    assert_eq!(report.ranked_publications[0].score, 1.0);
+    assert_eq!(report.ranked_publications[0].publication.id, "p1");
     assert!(report.graph.nodes.iter().any(|node| node.id == "species:1"));
     assert!(report
         .graph

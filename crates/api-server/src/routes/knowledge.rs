@@ -180,17 +180,7 @@ fn format_report(
         .ranked_publications
         .iter()
         .take(limit)
-        .map(|publication| json!({ "score": null, "publication": publication }))
-        .collect();
-    let topic_distribution: Vec<Value> = report
-        .topic_distribution
-        .iter()
-        .map(|(label, count)| json!({ "label": label, "count": count }))
-        .collect();
-    let location_distribution: Vec<Value> = report
-        .location_distribution
-        .iter()
-        .map(|(label, count)| json!({ "label": label, "count": count }))
+        .map(|ranked| json!({ "publication": ranked.publication, "score": ranked.score }))
         .collect();
     json!({
         "total_input": total_input,
@@ -199,8 +189,8 @@ fn format_report(
         "matched_count": report.ranked_publications.len(),
         "ranked_publications": ranked_publications,
         "timeline": report.timeline,
-        "topic_distribution": topic_distribution,
-        "location_distribution": location_distribution,
+        "topic_distribution": report.topic_distribution,
+        "location_distribution": report.location_distribution,
         "coverage": report.coverage,
         "coverage_score": report.coverage_score,
         "understudied": report.understudied,
@@ -411,15 +401,18 @@ mod tests {
         assert!(data["total_valid"].is_number());
         assert!(data["matched_count"].is_number());
         assert!(data["ranked_publications"].is_array());
-        assert!(data["topic_distribution"][0]["label"].is_string());
-        assert!(data["location_distribution"][0]["count"].is_number());
+        assert!(data["topic_distribution"].is_object());
+        assert!(data["topic_distribution"]["Ecology"].is_number());
+        assert!(data["location_distribution"].is_object());
+        assert!(data["location_distribution"]["gunung palung"].is_number());
         assert!(data["coverage"][0]["entity_name"].is_string());
         assert!(data["understudied"].is_array());
         assert!(data["understudied"][0]["publication_count"].is_number());
         assert!(data["timeline"].is_object());
         assert!(data["graph"]["nodes"].is_array());
         assert!(data["graph"]["edges"].is_array());
-        assert_eq!(data["ranked_publications"][0]["score"], Value::Null);
+        assert!(data["ranked_publications"][0]["score"].is_number());
+        assert!(data["ranked_publications"][0]["publication"]["id"].is_string());
         assert_eq!(
             body["metadata"]["count"].as_u64(),
             Some(data["ranked_publications"].as_array().unwrap().len() as u64)
