@@ -3,7 +3,6 @@
 use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::response::Json;
-use kalimantanbio_shared::text::normalize_text;
 use knowledge_citations::types::{
     CitationFormat, KnowledgeQuery, ModuleError, Publication, ResearchTopic, SourceType,
 };
@@ -135,47 +134,7 @@ fn parse_source_type(source_type: &str) -> Option<SourceType> {
     }
 }
 
-fn unique_publication_count(publications: &[Publication]) -> usize {
-    let mut ids = HashSet::new();
-    let mut dois = HashSet::new();
-    let mut titles = HashSet::new();
-
-    publications
-        .iter()
-        .filter(|publication| {
-            let id = normalize_text(&publication.id);
-            let doi = publication
-                .doi
-                .as_deref()
-                .map(normalize_text)
-                .filter(|value| !value.is_empty());
-            let title = (
-                normalize_text(&publication.title),
-                publication.publication_year,
-            );
-            if ids.contains(&id)
-                || doi.as_ref().is_some_and(|value| dois.contains(value))
-                || titles.contains(&title)
-            {
-                return false;
-            }
-            ids.insert(id);
-            if let Some(doi) = doi {
-                dois.insert(doi);
-            }
-            titles.insert(title);
-            true
-        })
-        .count()
-}
-
-fn format_report(
-    report: &knowledge_citations::types::KnowledgeReport,
-    publications: &[Publication],
-    limit: usize,
-) -> Value {
-    let total_input = publications.len();
-    let total_valid = unique_publication_count(publications);
+fn format_report(report: &knowledge_citations::types::KnowledgeReport, limit: usize) -> Value {
     let ranked_publications: Vec<Value> = report
         .ranked_publications
         .iter()
@@ -183,10 +142,6 @@ fn format_report(
         .map(|ranked| json!({ "publication": ranked.publication, "score": ranked.score }))
         .collect();
     json!({
-        "total_input": total_input,
-        "duplicates_removed": total_input - total_valid,
-        "total_valid": total_valid,
-        "matched_count": report.ranked_publications.len(),
         "ranked_publications": ranked_publications,
         "timeline": report.timeline,
         "topic_distribution": report.topic_distribution,
@@ -253,7 +208,7 @@ pub async fn get_publications(
     match knowledge_citations::explore_knowledge(&query, &publications) {
         Ok(report) => {
             let displayed = report.ranked_publications.len().min(limit);
-            let data = format_report(&report, &publications, limit);
+            let data = format_report(&report, limit);
             Ok(Json(json!({
                 "status": "success",
                 "data": data,
@@ -404,10 +359,6 @@ mod tests {
         let data = &body["data"];
 
         assert_eq!(body["status"], "success");
-        assert!(data["total_input"].is_number());
-        assert!(data["duplicates_removed"].is_number());
-        assert!(data["total_valid"].is_number());
-        assert!(data["matched_count"].is_number());
         assert!(data["ranked_publications"].is_array());
         assert!(data["topic_distribution"].is_object());
         assert!(data["topic_distribution"]["Ecology"].is_number());
@@ -421,6 +372,7 @@ mod tests {
         assert!(data["graph"]["edges"].is_array());
         assert!(data["ranked_publications"][0]["score"].is_number());
         assert!(data["ranked_publications"][0]["publication"]["id"].is_string());
+        assert_eq!(data.as_object().unwrap().len(), 8);
         assert_eq!(
             body["metadata"]["count"].as_u64(),
             Some(data["ranked_publications"].as_array().unwrap().len() as u64)
@@ -446,7 +398,13 @@ mod tests {
         }))
         .await
         .expect("valid filters succeed");
-        assert_eq!(filtered.0["data"]["matched_count"], 1);
+        assert_eq!(
+            filtered.0["data"]["ranked_publications"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(
             filtered.0["data"]["ranked_publications"][0]["publication"]["id"],
             "pub-001"
