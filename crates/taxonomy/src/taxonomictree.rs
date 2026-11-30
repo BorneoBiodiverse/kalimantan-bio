@@ -1,12 +1,32 @@
 //! Module 3 Tahap 2 — Taxonomic Tree Construction.
 //!
-//! Builds the parent-to-children map, lineage traversal, and subtree species collection.
+//! Builds the parent-to-children map, the annotated taxonomic tree, lineage traversal,
+//! and subtree species collection.
 
-use crate::types::{Taxon, TaxonId};
-use kalimantanbio_shared::core::Species;
+use crate::types::{Taxon, TaxonId, TaxonNode};
+use kalimantanbio_shared::core::{Species, TaxonomicRank};
+use kalimantanbio_shared::stats::count_by_key;
 use std::collections::{HashMap, HashSet};
 
-/// Membuat peta yang menghubungkan ID induk dengan ID anak-anaknya.
+/// Builds the parent-to-children map of the taxonomy tree.
+///
+/// Root taxa (without `parent_id`) never appear as a child, and taxa without
+/// children are absent from the map's keys.
+///
+/// # Arguments
+///
+/// * `taxons` - Validated taxon nodes of the taxonomy.
+///
+/// # Returns
+///
+/// A map from each parent [`TaxonId`] to the IDs of its direct children, in input order.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let map = build_taxonomy_map(&taxons);
+/// let children_of_family = map.get(&TaxonId(2));
+/// ```
 pub fn build_taxonomy_map(taxons: &[Taxon]) -> HashMap<TaxonId, Vec<TaxonId>> {
     taxons.iter().fold(
         HashMap::new(),
@@ -19,10 +39,110 @@ pub fn build_taxonomy_map(taxons: &[Taxon]) -> HashMap<TaxonId, Vec<TaxonId>> {
     )
 }
 
-/// Mendapatkan garis keturunan takson dari dirinya hingga akar.
+/// Builds the full taxonomic tree with the species count of every node.
 ///
-/// Penelusuran berhenti jika bertemu node yang sudah dikunjungi, sehingga data
-/// dengan siklus induk tidak membuat fungsi ini berputar tanpa henti.
+/// Roots are the taxa without a parent. A genus counts the species of the dataset
+/// that point to it, and every other node counts the sum of its children, so the
+/// number at a node is the species richness of that whole group. Siblings are sorted
+/// by name for a deterministic order.
+///
+/// The hierarchy must already be valid (see
+/// [`crate::ingestion::validate_hierarchy`]); taxa whose parent is missing are not
+/// reachable from a root and are left out.
+///
+/// # Arguments
+///
+/// * `taxons` - Validated taxon nodes of the taxonomy.
+/// * `species` - The species dataset used for the counts.
+///
+/// # Returns
+///
+/// The root nodes, each with its nested children.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let tree = build_taxonomy_tree(&taxons, &species);
+/// println!("{} has {} species", tree[0].taxon.name, tree[0].species_count);
+/// ```
+pub fn build_taxonomy_tree(taxons: &[Taxon], species: &[Species]) -> Vec<TaxonNode> {
+    let children_map = build_taxonomy_map(taxons);
+    let taxon_by_id: HashMap<TaxonId, &Taxon> = taxons.iter().map(|t| (t.id, t)).collect();
+    let genus_counts = count_by_key(species, |sp| sp.taxonomy.genus_id);
+
+    sort_nodes(
+        taxons
+            .iter()
+            .filter(|taxon| taxon.parent_id.is_none())
+            .map(|root| build_node(root, &children_map, &taxon_by_id, &genus_counts))
+            .collect(),
+    )
+}
+
+/// Builds one node and, recursively, its children.
+///
+/// Recursion ends because every node has exactly one parent: a parent cycle can
+/// never be reached by walking down from a root.
+fn build_node(
+    taxon: &Taxon,
+    children_map: &HashMap<TaxonId, Vec<TaxonId>>,
+    taxon_by_id: &HashMap<TaxonId, &Taxon>,
+    genus_counts: &HashMap<u64, usize>,
+) -> TaxonNode {
+    let children = sort_nodes(
+        children_map
+            .get(&taxon.id)
+            .into_iter()
+            .flatten()
+            .filter_map(|child_id| taxon_by_id.get(child_id).copied())
+            .map(|child| build_node(child, children_map, taxon_by_id, genus_counts))
+            .collect(),
+    );
+
+    let own_species = if taxon.rank == TaxonomicRank::Genus {
+        genus_counts.get(&taxon.id.0).copied().unwrap_or(0)
+    } else {
+        0
+    };
+
+    TaxonNode {
+        taxon: taxon.clone(),
+        species_count: own_species + children.iter().map(|c| c.species_count).sum::<usize>(),
+        children,
+    }
+}
+
+/// Sorts sibling nodes by name, then by ID, for a deterministic order.
+fn sort_nodes(mut nodes: Vec<TaxonNode>) -> Vec<TaxonNode> {
+    nodes.sort_by(|a, b| {
+        a.taxon
+            .name
+            .cmp(&b.taxon.name)
+            .then_with(|| a.taxon.id.0.cmp(&b.taxon.id.0))
+    });
+    nodes
+}
+
+/// Returns the lineage of a taxon, from the taxon itself up to the root.
+///
+/// The walk stops when it meets an already visited node or an unknown parent, so
+/// data with a parent cycle cannot make this function loop forever.
+///
+/// # Arguments
+///
+/// * `taxon_id` - The taxon whose lineage is requested.
+/// * `map` - All taxa indexed by their [`TaxonId`].
+///
+/// # Returns
+///
+/// The taxon followed by its ancestors, nearest first. Empty when `taxon_id` is unknown.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let lineage = get_lineage(&TaxonId(3), &taxon_by_id);
+/// // ["Shorea", "Dipterocarpaceae", "Plantae"]
+/// ```
 pub fn get_lineage(taxon_id: &TaxonId, map: &HashMap<TaxonId, Taxon>) -> Vec<Taxon> {
     let mut lineage = Vec::new();
     let mut visited: HashSet<TaxonId> = HashSet::new();
@@ -45,7 +165,27 @@ pub fn get_lineage(taxon_id: &TaxonId, map: &HashMap<TaxonId, Taxon>) -> Vec<Tax
     lineage
 }
 
-/// Mendapatkan semua spesies yang berada di bawah takson target.
+/// Collects every species located under a target taxon.
+///
+/// A species belongs to the subtree when its genus is the target or one of the
+/// target's descendants, so a genus target returns that genus' species and a
+/// family target returns the species of all its genera.
+///
+/// # Arguments
+///
+/// * `target` - Root of the subtree to explore.
+/// * `map` - Parent-to-children map produced by [`build_taxonomy_map`].
+/// * `species` - The species dataset to filter.
+///
+/// # Returns
+///
+/// Clones of the species whose `taxonomy.genus_id` lies in the subtree.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let family_species = get_subtree_species(&TaxonId(2), &map, &species);
+/// ```
 pub fn get_subtree_species(
     target: &TaxonId,
     map: &HashMap<TaxonId, Vec<TaxonId>>,
@@ -73,9 +213,10 @@ pub fn get_subtree_species(
         .collect()
 }
 
-/// Mengambil nama semua takson yang memiliki rank Genus.
+/// Names of every taxon with rank `Genus`.
 ///
-/// Di-export ulang dari [`crate::gap_analysis`] agar hanya ada satu implementasi.
+/// Re-exported from [`crate::gap_analysis::extract_our_genera`] so there is a
+/// single implementation; see that function for arguments, return value and example.
 pub use crate::gap_analysis::extract_our_genera;
 
 #[cfg(test)]

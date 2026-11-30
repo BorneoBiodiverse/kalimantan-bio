@@ -283,6 +283,8 @@ mod tests {
             observation_count: 1,
             recorded_individuals_total: 1,
             latest_observation_year: Some(2024),
+            characteristics: Default::default(),
+            habitats: Default::default(),
             created_at: "2024-01-01T00:00:00Z".to_string(),
             updated_at: "2024-01-01T00:00:00Z".to_string(),
         }

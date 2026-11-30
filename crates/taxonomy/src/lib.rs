@@ -5,10 +5,14 @@
 //! taxonomic tree construction, diversity analysis, gap analysis, and endemic
 //! taxa exploration.
 //!
-//! Public API: `generate_taxonomy_report`, `calculate_diversity`,
-//! `analyze_taxonomic_gap`. Internal helpers stay private.
+//! Contract-level API: `generate_taxonomy_report`, `calculate_diversity`,
+//! `analyze_taxonomic_gap`, `build_taxonomy_tree`, `explore_taxon`,
+//! `find_underrepresented_taxa`. The stage modules below are declared `pub` so their
+//! documented helpers (tree traversal, endemic filtering, ...) stay reachable;
+//! only the functions above are the stable inter-module contract.
 
 pub mod diversity;
+pub mod explorer;
 pub mod gap_analysis;
 pub mod ingestion;
 pub mod taxonomictree;
@@ -22,10 +26,82 @@ use crate::ingestion::{parse_species, parse_taxons, validate_hierarchy};
 use crate::taxonomictree::{build_taxonomy_map, get_lineage};
 use crate::types::{
     BioDataInput, DiversityStats, ExplorationReport, GapReport, PipelineError, RawSpeciesRecord,
-    Taxon, TaxonId,
+    Taxon, TaxonExploration, TaxonId, TaxonNode, UnderrepresentedTaxon,
 };
 
-/// Analyze which genera are under-represented versus a reference set.
+/// Build the full taxonomic tree with the species count of every node.
+///
+/// # Arguments
+///
+/// * `taxons` - Validated taxon nodes (see [`ingestion::parse_taxons`]).
+/// * `species` - The species dataset used for the counts.
+///
+/// # Returns
+///
+/// The root nodes with their nested children, sorted by name.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let tree = build_taxonomy_tree(&taxons, &species);
+/// ```
+pub fn build_taxonomy_tree(taxons: &[Taxon], species: &[Species]) -> Vec<TaxonNode> {
+    taxonomictree::build_taxonomy_tree(taxons, species)
+}
+
+/// Explore one taxon: lineage, direct children, species and diversity.
+///
+/// # Arguments
+///
+/// * `target` - The taxon the user selected.
+/// * `taxons` - Validated taxon nodes.
+/// * `species` - The species dataset to search.
+///
+/// # Returns
+///
+/// `Some(TaxonExploration)` when the taxon exists, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let view = explore_taxon(&TaxonId(2), &taxons, &species);
+/// ```
+pub fn explore_taxon(
+    target: &TaxonId,
+    taxons: &[Taxon],
+    species: &[Species],
+) -> Option<TaxonExploration> {
+    explorer::explore_taxon(target, taxons, species)
+}
+
+/// Find families and genera that exist but have few species in the dataset.
+///
+/// # Arguments
+///
+/// * `species` - The species dataset.
+/// * `max_species` - Highest species count that still counts as poorly represented.
+///
+/// # Returns
+///
+/// Poorly represented families and genera, fewest species first.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let sparse = find_underrepresented_taxa(&species, 2);
+/// ```
+pub fn find_underrepresented_taxa(
+    species: &[Species],
+    max_species: usize,
+) -> Vec<UnderrepresentedTaxon> {
+    gap_analysis::find_underrepresented_taxa(species, max_species)
+}
+
+/// Find the reference genera that are missing from the platform dataset.
+///
+/// This measures *absence* only: a genus that is present with very few species
+/// is not flagged. The coverage score is the share of reference genera found in
+/// the dataset.
 ///
 /// # Arguments
 ///
@@ -34,13 +110,8 @@ use crate::types::{
 ///
 /// # Returns
 ///
-/// Missing taxa and the coverage score.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let report = analyze_taxonomic_gap(&our_genera, &reference_genera);
-/// ```
+/// Missing taxa (sorted alphabetically) and the coverage score.
+
 pub fn analyze_taxonomic_gap(
     our_genera: &HashSet<String>,
     reference_genera: &HashSet<String>,
@@ -111,18 +182,21 @@ pub fn generate_taxonomy_report(input: &BioDataInput) -> Result<ExplorationRepor
         .map(|raw| to_species(raw, &taxon_by_id))
         .collect::<Result<Vec<Species>, PipelineError>>()?;
 
-    // Tahap 3: endemik (hanya rank Genus) dan peringkat kekayaan famili.
-    let endemic_genera = diversity::filter_endemic_taxa(&taxons, &species)
-        .into_iter()
-        .filter(|taxon| taxon.rank == TaxonomicRank::Genus)
-        .collect();
+    // Tahap 3: endemik (genus dan famili) dan peringkat kekayaan famili.
+    // `filter_endemic_taxa` hanya mengembalikan Genus dan Famili, jadi sisa
+    // setelah dipisah menurut rank Genus adalah famili.
+    let (endemic_genera, endemic_families): (Vec<Taxon>, Vec<Taxon>) =
+        diversity::filter_endemic_taxa(&taxons, &species)
+            .into_iter()
+            .partition(|taxon| taxon.rank == TaxonomicRank::Genus);
     let richness_rank = diversity::rank_taxon_richness(&taxonomy_map, &species);
 
     // Tahap 4: gap analysis terhadap genus referensi.
     let gap = gap_analysis::analyze_taxonomic_gap_from_taxons(&taxons, &input.reference_genera);
 
-    Ok(ExplorationReport {
+        Ok(ExplorationReport {
         endemic_genera,
+        endemic_families,
         richness_rank,
         missing_taxa: gap.missing_taxa,
         coverage_score: gap.coverage_score,
@@ -195,6 +269,8 @@ fn to_species(
         observation_count: 0,
         recorded_individuals_total: 0,
         latest_observation_year: None,
+        characteristics: Default::default(),
+        habitats: Default::default(),
         created_at: String::new(),
         updated_at: String::new(),
     })
@@ -305,6 +381,7 @@ mod tests {
         let report = generate_taxonomy_report(&input).unwrap();
 
         assert!(report.endemic_genera.is_empty());
+        assert!(report.endemic_families.is_empty());
         assert_eq!(report.richness_rank.len(), 1);
     }
 
@@ -423,5 +500,115 @@ mod tests {
         assert_eq!(stats.total_genera, 3);
         assert_eq!(stats.total_families, 2);
         assert_eq!(stats.endemic_species_count, 2);
+    }
+
+        fn sample_domain() -> (Vec<Taxon>, Vec<Species>) {
+        let taxons = parse_taxons(&sample_taxons()).unwrap();
+        let by_id: HashMap<TaxonId, Taxon> = taxons
+            .iter()
+            .cloned()
+            .map(|taxon| (taxon.id, taxon))
+            .collect();
+        let species = parse_species(&sample_species())
+            .unwrap()
+            .iter()
+            .map(|raw| to_species(raw, &by_id).unwrap())
+            .collect();
+        (taxons, species)
+    }
+
+    #[test]
+    fn test_build_taxonomy_tree_nests_taxa_with_species_counts() {
+        let (taxons, species) = sample_domain();
+
+        let tree = build_taxonomy_tree(&taxons, &species);
+
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].taxon.name, "Plantae");
+        assert_eq!(tree[0].species_count, 4);
+
+        let families: Vec<(&str, usize)> = tree[0]
+            .children
+            .iter()
+            .map(|node| (node.taxon.name.as_str(), node.species_count))
+            .collect();
+        assert_eq!(families, vec![("Dipterocarpaceae", 3), ("Lauraceae", 1)]);
+
+        let genera: Vec<(&str, usize)> = tree[0].children[0]
+            .children
+            .iter()
+            .map(|node| (node.taxon.name.as_str(), node.species_count))
+            .collect();
+        assert_eq!(genera, vec![("Hopea", 1), ("Shorea", 2)]);
+    }
+
+    #[test]
+    fn test_explore_taxon_family_lists_lineage_children_and_species() {
+        let (taxons, species) = sample_domain();
+
+        let view = explore_taxon(&TaxonId(2), &taxons, &species).unwrap();
+
+        assert_eq!(view.taxon.name, "Dipterocarpaceae");
+        let lineage: Vec<&str> = view.lineage.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(lineage, vec!["Dipterocarpaceae", "Plantae"]);
+        let children: Vec<&str> = view.children.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(children, vec!["Hopea", "Shorea"]);
+        assert_eq!(view.species.len(), 3);
+        assert_eq!(view.diversity.total_genera, 2);
+        assert_eq!(view.diversity.endemic_species_count, 2);
+    }
+
+    #[test]
+    fn test_explore_taxon_genus_and_unknown_id() {
+        let (taxons, species) = sample_domain();
+
+        let shorea = explore_taxon(&TaxonId(3), &taxons, &species).unwrap();
+        assert_eq!(shorea.species.len(), 2);
+        assert!(shorea.children.is_empty());
+
+        assert!(explore_taxon(&TaxonId(999), &taxons, &species).is_none());
+    }
+
+    #[test]
+    fn test_find_underrepresented_taxa_lists_sparse_families_and_genera() {
+        let (_, species) = sample_domain();
+
+        let sparse = find_underrepresented_taxa(&species, 1);
+
+        let found: Vec<(&str, TaxonomicRank, usize)> = sparse
+            .iter()
+            .map(|entry| (entry.taxon.name.as_str(), entry.taxon.rank, entry.species_count))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                ("Hopea", TaxonomicRank::Genus, 1),
+                ("Lauraceae", TaxonomicRank::Family, 1),
+                ("Litsea", TaxonomicRank::Genus, 1),
+            ]
+        );
+        // Genus parent = family; family parent stays empty because no order is known.
+        assert_eq!(sparse[0].taxon.parent_id, Some(TaxonId(2)));
+        assert_eq!(sparse[1].taxon.parent_id, None);
+
+        assert!(find_underrepresented_taxa(&species, 0).is_empty());
+        assert_eq!(find_underrepresented_taxa(&species, 2).len(), 4);
+    }
+
+    #[test]
+    fn test_generate_taxonomy_report_includes_endemic_families() {
+        let report = generate_taxonomy_report(&sample_input()).unwrap();
+
+        let families: Vec<&str> = report
+            .endemic_families
+            .iter()
+            .map(|taxon| taxon.name.as_str())
+            .collect();
+        // Lauraceae hanya punya spesies "Introduced", jadi tidak endemik.
+        assert_eq!(families, vec!["Dipterocarpaceae"]);
+        assert!(report
+            .endemic_families
+            .iter()
+            .all(|taxon| taxon.rank == TaxonomicRank::Family));
     }
 }

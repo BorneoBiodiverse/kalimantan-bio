@@ -8,13 +8,13 @@
 //! - Document: `Planning_Modul_3_Taxonomy.md` §7 (Tahap 4 — Coverage & Gap Analysis)
 //! - PIC: Anggota 4 — Analisis coverage dan gap (wisnu - 11241063)
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kalimantanbio_shared::collections::set_difference;
-use kalimantanbio_shared::core::TaxonomicRank;
-use kalimantanbio_shared::stats::calculate_coverage_percentage;
+use kalimantanbio_shared::core::{Species, TaxonomicRank};
+use kalimantanbio_shared::stats::{calculate_coverage_percentage, count_by_key};
 
-use crate::types::{GapReport, Taxon};
+use crate::types::{GapReport, Taxon, TaxonId, UnderrepresentedTaxon};
 
 /// Extracts all unique genus names from a collection of [`Taxon`] nodes.
 ///
@@ -241,6 +241,95 @@ pub fn analyze_taxonomic_gap_from_taxons(
 ) -> GapReport {
     let our_genera = extract_our_genera(taxons);
     analyze_taxonomic_gap(&our_genera, reference_genera)
+}
+
+/// Finds families and genera that are present but poorly represented.
+///
+/// Unlike [`analyze_taxonomic_gap`], which reports taxa that are *absent* compared with
+/// a reference checklist, this reports taxa that exist in the dataset with at most
+/// `max_species` species: candidates for further data collection. Taxa with an unknown
+/// (zero) identifier are ignored.
+///
+/// Family and genus names and parents are read from each species' own taxonomy: a
+/// genus' parent is its family, and a family's parent is its order when known.
+///
+/// # Arguments
+///
+/// * `species` - The species dataset.
+/// * `max_species` - Highest species count that still counts as poorly represented.
+///
+/// # Returns
+///
+/// Families and genera with `species_count <= max_species`, fewest species first, then
+/// by name. `max_species == 0` yields an empty list.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let sparse = find_underrepresented_taxa(&species, 2);
+/// for entry in sparse {
+///     println!("{}: {} species", entry.taxon.name, entry.species_count);
+/// }
+/// ```
+pub fn find_underrepresented_taxa(
+    species: &[Species],
+    max_species: usize,
+) -> Vec<UnderrepresentedTaxon> {
+    let families = sparse_taxa(species, max_species, |sp| Taxon {
+        id: TaxonId(sp.taxonomy.family_id),
+        name: sp.taxonomy.family.trim().to_string(),
+        rank: TaxonomicRank::Family,
+        parent_id: known_id(sp.taxonomy.order_id),
+    });
+    let genera = sparse_taxa(species, max_species, |sp| Taxon {
+        id: TaxonId(sp.taxonomy.genus_id),
+        name: sp.taxonomy.genus.trim().to_string(),
+        rank: TaxonomicRank::Genus,
+        parent_id: known_id(sp.taxonomy.family_id),
+    });
+
+    let mut combined: Vec<UnderrepresentedTaxon> = families.into_iter().chain(genera).collect();
+    combined.sort_by(|a, b| {
+        a.species_count
+            .cmp(&b.species_count)
+            .then_with(|| a.taxon.name.cmp(&b.taxon.name))
+            .then_with(|| a.taxon.id.0.cmp(&b.taxon.id.0))
+    });
+    combined
+}
+
+/// Wraps a raw identifier, treating `0` as "unknown".
+fn known_id(id: u64) -> Option<TaxonId> {
+    (id != 0).then_some(TaxonId(id))
+}
+
+/// Counts species per taxon (as defined by `to_taxon`) and keeps the sparse ones.
+fn sparse_taxa(
+    species: &[Species],
+    max_species: usize,
+    to_taxon: impl Fn(&Species) -> Taxon,
+) -> Vec<UnderrepresentedTaxon> {
+    let taxa: HashMap<TaxonId, Taxon> = species
+        .iter()
+        .map(&to_taxon)
+        .filter(|taxon| taxon.id.0 != 0)
+        .fold(HashMap::new(), |mut acc, taxon| {
+            acc.entry(taxon.id).or_insert(taxon);
+            acc
+        });
+
+    count_by_key(species, |sp| to_taxon(sp).id.0)
+        .into_iter()
+        .filter(|(_, count)| *count <= max_species)
+        .filter_map(|(id, count)| {
+            taxa.get(&TaxonId(id))
+                .cloned()
+                .map(|taxon| UnderrepresentedTaxon {
+                    taxon,
+                    species_count: count,
+                })
+        })
+        .collect()
 }
 
 #[cfg(test)]

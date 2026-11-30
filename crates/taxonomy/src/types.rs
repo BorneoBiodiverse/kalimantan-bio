@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use kalimantanbio_shared::core::TaxonomicRank;
+use kalimantanbio_shared::core::{Species, TaxonomicRank};
 use serde::Serialize;
 
 /// Identifier of a taxon in the taxonomy tree.
@@ -88,7 +88,9 @@ pub struct GapReport {
 pub struct ExplorationReport {
     /// Endemic genera found.
     pub endemic_genera: Vec<Taxon>,
-    /// Genera ranked by species richness.
+    /// Families that contain at least one endemic species.
+    pub endemic_families: Vec<Taxon>,
+    /// Families ranked by species richness (most species first).
     pub richness_rank: Vec<(Taxon, usize)>,
     /// Taxa missing from the dataset.
     pub missing_taxa: Vec<String>,
@@ -105,4 +107,39 @@ pub enum PipelineError {
     Validation(String),
     /// The dataset produced no results.
     Empty(String),
+}
+
+/// A node of the taxonomic tree together with its aggregated species count.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TaxonNode {
+    /// The taxon represented by this node.
+    pub taxon: Taxon,
+    /// Number of species in the dataset located at or below this taxon.
+    pub species_count: usize,
+    /// Direct children, sorted by name.
+    pub children: Vec<TaxonNode>,
+}
+
+/// Result of exploring a single taxon: where it sits and what it contains.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TaxonExploration {
+    /// The selected taxon.
+    pub taxon: Taxon,
+    /// Lineage from the selected taxon up to the root (the taxon itself comes first).
+    pub lineage: Vec<Taxon>,
+    /// Direct children of the selected taxon, sorted by name.
+    pub children: Vec<Taxon>,
+    /// Every species located at or below the selected taxon.
+    pub species: Vec<Species>,
+    /// Diversity statistics of those species.
+    pub diversity: DiversityStats,
+}
+
+/// A family or genus that has few species in the dataset.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UnderrepresentedTaxon {
+    /// The family or genus.
+    pub taxon: Taxon,
+    /// Number of species of this taxon present in the dataset.
+    pub species_count: usize,
 }

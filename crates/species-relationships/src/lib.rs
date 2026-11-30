@@ -13,8 +13,8 @@
 //! > network stages are pending.
 
 pub(crate) mod stage1;
-pub(crate) mod stage4;
 pub(crate) mod stage2;
+pub(crate) mod stage4;
 pub mod types;
 
 #[cfg(test)]
@@ -25,7 +25,6 @@ use std::collections::HashSet;
 use kalimantanbio_shared::{
     core::Species, error::ValidationError, validation::validate_weights_sum_to_one,
 };
-
 
 use crate::stage2::{score_evidence, set_evidence, taxonomy_evidence};
 use crate::types::{
