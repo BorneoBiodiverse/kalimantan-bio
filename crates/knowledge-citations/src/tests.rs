@@ -77,7 +77,9 @@ fn explores_and_reports_timeline_coverage_and_network() {
     assert_eq!(report.topic_distribution.get("Ecology"), Some(&1));
     assert_eq!(report.location_distribution.get("gunung palung"), Some(&2));
     assert_eq!(report.coverage_score, 0.5);
-    assert_eq!(report.understudied_species, vec![2]);
+    assert_eq!(report.understudied.len(), 1);
+    assert_eq!(report.understudied[0].entity_name, "2");
+    assert_eq!(report.understudied[0].publication_count, 0);
     assert!(report.graph.nodes.iter().any(|node| node.id == "species:1"));
     assert!(report
         .graph

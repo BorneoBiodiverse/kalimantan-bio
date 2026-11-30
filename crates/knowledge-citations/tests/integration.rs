@@ -35,9 +35,15 @@ fn test_end_to_end_knowledge_exploration_flow() {
     assert!(report.topic_distribution.contains_key("Ecology"));
     assert!(report.topic_distribution.contains_key("Conservation"));
 
-    // Verify understudied species (species 4 has 1 pub, species 5 has 1 pub -> <= 1 threshold)
-    assert!(report.understudied_species.contains(&4));
-    assert!(report.understudied_species.contains(&5));
+    // Species 4 and 5 have one publication each, at the inclusive threshold.
+    assert!(report
+        .understudied
+        .iter()
+        .any(|record| record.entity_name == "4"));
+    assert!(report
+        .understudied
+        .iter()
+        .any(|record| record.entity_name == "5"));
 
     // Verify graph construction
     assert!(report.graph.nodes.iter().any(|node| node.id == "species:1"));

@@ -139,10 +139,7 @@ pub fn explore_knowledge(
     let coverage_score = calculate_coverage_score(covered_species, coverage.len());
     let understudied_threshold = query.understudied_threshold.unwrap_or(1);
     let understudied_records = find_understudied_species(&coverage, understudied_threshold);
-    let understudied_species = understudied_records
-        .iter()
-        .filter_map(|record| record.entity_name.parse::<u64>().ok())
-        .collect();
+    let understudied = understudied_records.into_iter().cloned().collect();
     let graph = build_knowledge_graph(&publications);
 
     Ok(KnowledgeReport {
@@ -155,7 +152,7 @@ pub fn explore_knowledge(
         location_distribution,
         coverage,
         coverage_score,
-        understudied_species,
+        understudied,
         graph,
     })
 }

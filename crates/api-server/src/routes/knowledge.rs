@@ -192,17 +192,6 @@ fn format_report(
         .iter()
         .map(|(label, count)| json!({ "label": label, "count": count }))
         .collect();
-    let understudied_ids: HashSet<String> = report
-        .understudied_species
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    let understudied: Vec<Value> = report
-        .coverage
-        .iter()
-        .filter(|record| understudied_ids.contains(&record.entity_name))
-        .map(|record| json!(record))
-        .collect();
     json!({
         "total_input": total_input,
         "duplicates_removed": total_input - total_valid,
@@ -214,7 +203,7 @@ fn format_report(
         "location_distribution": location_distribution,
         "coverage": report.coverage,
         "coverage_score": report.coverage_score,
-        "understudied": understudied,
+        "understudied": report.understudied,
         "graph": report.graph,
     })
 }
@@ -426,6 +415,7 @@ mod tests {
         assert!(data["location_distribution"][0]["count"].is_number());
         assert!(data["coverage"][0]["entity_name"].is_string());
         assert!(data["understudied"].is_array());
+        assert!(data["understudied"][0]["publication_count"].is_number());
         assert!(data["timeline"].is_object());
         assert!(data["graph"]["nodes"].is_array());
         assert!(data["graph"]["edges"].is_array());

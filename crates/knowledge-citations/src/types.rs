@@ -243,8 +243,8 @@ pub struct KnowledgeReport {
     pub coverage: Vec<CoverageRecord>,
     /// Fraction of scoped species that have at least one publication.
     pub coverage_score: f64,
-    /// Understudied species identifiers.
-    pub understudied_species: Vec<u64>,
+    /// Coverage records for species at or below the understudied threshold.
+    pub understudied: Vec<CoverageRecord>,
     /// The knowledge network.
     pub graph: KnowledgeNetwork,
 }
