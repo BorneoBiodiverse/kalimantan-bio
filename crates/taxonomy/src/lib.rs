@@ -194,7 +194,7 @@ pub fn generate_taxonomy_report(input: &BioDataInput) -> Result<ExplorationRepor
     // Tahap 4: gap analysis terhadap genus referensi.
     let gap = gap_analysis::analyze_taxonomic_gap_from_taxons(&taxons, &input.reference_genera);
 
-        Ok(ExplorationReport {
+    Ok(ExplorationReport {
         endemic_genera,
         endemic_families,
         richness_rank,
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(stats.endemic_species_count, 2);
     }
 
-        fn sample_domain() -> (Vec<Taxon>, Vec<Species>) {
+    fn sample_domain() -> (Vec<Taxon>, Vec<Species>) {
         let taxons = parse_taxons(&sample_taxons()).unwrap();
         let by_id: HashMap<TaxonId, Taxon> = taxons
             .iter()
@@ -577,7 +577,13 @@ mod tests {
 
         let found: Vec<(&str, TaxonomicRank, usize)> = sparse
             .iter()
-            .map(|entry| (entry.taxon.name.as_str(), entry.taxon.rank, entry.species_count))
+            .map(|entry| {
+                (
+                    entry.taxon.name.as_str(),
+                    entry.taxon.rank,
+                    entry.species_count,
+                )
+            })
             .collect();
         assert_eq!(
             found,
