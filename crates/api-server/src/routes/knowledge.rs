@@ -50,31 +50,17 @@ pub struct CitationParams {
 
 /// Map knowledge-module errors to the HTTP response used by these routes.
 fn map_error(error: ModuleError) -> (StatusCode, Json<Value>) {
-    let (status, code, message, frontend_message) = match error {
-        ModuleError::Parse(message) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "PARSE_ERROR",
-            message.clone(),
-            format!("The publication payload could not be parsed. Please check the request body or fixture data. Details: {message}"),
-        ),
-        ModuleError::Validation(message) => (
-            StatusCode::BAD_REQUEST,
-            "VALIDATION_ERROR",
-            message.clone(),
-            format!("The request parameters are invalid. {message}"),
-        ),
+    let (status, code, message) = match error {
+        ModuleError::Parse(message) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", message)
+        }
+        ModuleError::Validation(message) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR", message),
         ModuleError::Empty(message) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "DATA_UNAVAILABLE",
-            message.clone(),
-            format!("No publication data is available right now. {message}"),
+            "SERVICE_UNAVAILABLE",
+            message,
         ),
-        ModuleError::NotFound(message) => (
-            StatusCode::NOT_FOUND,
-            "NOT_FOUND",
-            message.clone(),
-            format!("The requested publication or record was not found. {message}"),
-        ),
+        ModuleError::NotFound(message) => (StatusCode::NOT_FOUND, "NOT_FOUND", message),
     };
     (
         status,
@@ -83,7 +69,7 @@ fn map_error(error: ModuleError) -> (StatusCode, Json<Value>) {
             "error": {
                 "code": code,
                 "message": message,
-                "frontend_message": frontend_message,
+                "details": {},
             },
         })),
     )
@@ -370,17 +356,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_error_maps_to_unprocessable_entity() {
+    fn parse_error_maps_to_internal_server_error() {
         let (status, body) = map_error(ModuleError::Parse(String::from("invalid JSON")));
 
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body.0["status"], "error");
-        assert_eq!(body.0["error"]["code"], "PARSE_ERROR");
+        assert_eq!(body.0["error"]["code"], "INTERNAL_ERROR");
         assert_eq!(body.0["error"]["message"], "invalid JSON");
-        assert!(body.0["error"]["frontend_message"]
-            .as_str()
-            .unwrap()
-            .contains("publication payload"));
+        assert!(body.0["error"]["details"].is_object());
+    }
+
+    #[test]
+    fn module_errors_use_contract_status_codes_and_envelope() {
+        let cases = [
+            (
+                ModuleError::Validation(String::from("invalid query")),
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_ERROR",
+            ),
+            (
+                ModuleError::NotFound(String::from("missing record")),
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+            ),
+            (
+                ModuleError::Empty(String::from("no data")),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+            ),
+        ];
+
+        for (error, expected_status, expected_code) in cases {
+            let (status, body) = map_error(error);
+
+            assert_eq!(status, expected_status);
+            assert_eq!(body.0["status"], "error");
+            assert_eq!(body.0["error"]["code"], expected_code);
+            assert!(body.0["error"]["message"].is_string());
+            assert!(body.0["error"]["details"].is_object());
+            assert!(body.0["error"].get("frontend_message").is_none());
+        }
     }
 
     #[tokio::test]
@@ -461,7 +476,7 @@ mod tests {
         .expect_err("unknown source type is rejected");
         assert_eq!(invalid.0, StatusCode::BAD_REQUEST);
         assert_eq!(invalid.1 .0["error"]["code"], "VALIDATION_ERROR");
-        assert!(invalid.1 .0["error"]["frontend_message"].is_string());
+        assert!(invalid.1 .0["error"]["details"].is_object());
     }
 
     #[tokio::test]
@@ -481,7 +496,7 @@ mod tests {
         .expect_err("year range is rejected");
         assert_eq!(result.0, StatusCode::BAD_REQUEST);
         assert_eq!(result.1 .0["error"]["code"], "VALIDATION_ERROR");
-        assert!(result.1 .0["error"]["frontend_message"].is_string());
+        assert!(result.1 .0["error"]["details"].is_object());
     }
 
     #[tokio::test]
@@ -527,9 +542,6 @@ mod tests {
         .expect_err("unknown publication id is rejected");
         assert_eq!(result.0, StatusCode::NOT_FOUND);
         assert_eq!(result.1 .0["error"]["code"], "NOT_FOUND");
-        assert!(result.1 .0["error"]["frontend_message"]
-            .as_str()
-            .unwrap()
-            .contains("not found"));
+        assert!(result.1 .0["error"]["details"].is_object());
     }
 }
