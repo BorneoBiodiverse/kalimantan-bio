@@ -3,14 +3,37 @@
 //! Uses realistic Borneo biodiversity fixtures from `crates/shared/fixtures/species.json`.
 
 use kalimantanbio_shared::core::Species;
+use std::path::Path;
+
+fn fixture_path(file: &str) -> std::path::PathBuf {
+    let fallback = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("shared")
+        .join("fixtures")
+        .join(file);
+
+    std::env::current_dir()
+        .ok()
+        .and_then(|mut dir| {
+            loop {
+                let candidate = dir.join("crates").join("shared").join("fixtures").join(file);
+                if candidate.exists() {
+                    return Some(candidate);
+                }
+                match dir.parent() {
+                    Some(parent) => dir = parent.to_path_buf(),
+                    None => break,
+                }
+            }
+            None
+        })
+        .unwrap_or(fallback)
+}
 
 /// Helper function to load test fixtures from shared library.
 fn load_species_fixtures() -> Vec<Species> {
-    let fixture_path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../shared/fixtures/species.json"
-    );
-    let json_data = std::fs::read_to_string(fixture_path)
+    let fixture_path = fixture_path("species.json");
+    let json_data = std::fs::read_to_string(&fixture_path)
         .unwrap_or_else(|e| panic!("Gagal membaca fixture data species.json: {e}"));
 
     serde_json::from_str(&json_data).unwrap_or_else(|e| panic!("Gagal parsing data JSON: {e}"))

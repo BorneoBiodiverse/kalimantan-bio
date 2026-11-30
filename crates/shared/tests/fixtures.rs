@@ -1,14 +1,39 @@
 use kalimantanbio_shared::core::{Observation, Species, Taxonomy};
 use serde::de::DeserializeOwned;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+fn resolve_fixture_path(file: &str) -> PathBuf {
+    let fallback = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(file);
+
+    std::env::current_dir()
+        .ok()
+        .and_then(|current| {
+            let mut dir = current;
+            loop {
+                let candidate = dir.join("crates").join("shared").join("fixtures").join(file);
+                if candidate.exists() {
+                    return Some(candidate);
+                }
+
+                match dir.parent() {
+                    Some(parent) => dir = parent.to_path_buf(),
+                    None => break,
+                }
+            }
+            None
+        })
+        .unwrap_or(fallback)
+}
 
 // Read and parse `crates/shared/fixtures/<file>`.
 fn load_file<T: DeserializeOwned>(file: &str) -> T {
-    let path = format!("{}/fixtures/{}", env!("CARGO_MANIFEST_DIR"), file);
+    let path = resolve_fixture_path(file);
     let raw_json =
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("Cannot read {path}: {e}"));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("Cannot read {}: {e}", path.display()));
 
-    serde_json::from_str(&raw_json).unwrap_or_else(|e| panic!("Cannot parse {path}: {e}"))
+    serde_json::from_str(&raw_json)
+        .unwrap_or_else(|e| panic!("Cannot parse {}: {e}", path.display()))
 }
 
 fn kabupaten_by_species(observations: &[Observation]) -> HashMap<u64, HashSet<u64>> {

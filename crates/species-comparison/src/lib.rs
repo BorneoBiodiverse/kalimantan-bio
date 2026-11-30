@@ -93,21 +93,41 @@ pub fn compare_species(
 mod tests {
     use super::*;
     use crate::matrix::build_attribute_row;
+    use std::path::Path;
+
+    fn fixture_path(file: &str) -> std::path::PathBuf {
+        let fallback = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("shared")
+            .join("fixtures")
+            .join(file);
+
+        std::env::current_dir()
+            .ok()
+            .and_then(|mut dir| {
+                loop {
+                    let candidate = dir.join("crates").join("shared").join("fixtures").join(file);
+                    if candidate.exists() {
+                        return Some(candidate);
+                    }
+                    match dir.parent() {
+                        Some(parent) => dir = parent.to_path_buf(),
+                        None => break,
+                    }
+                }
+                None
+            })
+            .unwrap_or(fallback)
+    }
 
     fn fixture_species() -> Vec<Species> {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../shared/fixtures/species.json"
-        );
+        let path = fixture_path("species.json");
         let raw = std::fs::read_to_string(path).expect("species fixture must be readable");
         serde_json::from_str(&raw).expect("species fixture must deserialize")
     }
 
     fn fixture_observations() -> Vec<Observation> {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../shared/fixtures/observations.json"
-        );
+        let path = fixture_path("observations.json");
         let raw = std::fs::read_to_string(path).expect("observations fixture must be readable");
         serde_json::from_str(&raw).expect("observations fixture must deserialize")
     }
