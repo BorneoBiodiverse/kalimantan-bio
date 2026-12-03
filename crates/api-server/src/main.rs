@@ -53,6 +53,10 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::get(routes::taxonomy::get_tree),
         )
         .route(
+            "/api/v1/taxonomy/explore",
+            axum::routing::get(routes::taxonomy::get_explore),
+        )
+        .route(
             "/api/v1/taxonomy/diversity",
             axum::routing::get(routes::taxonomy::get_diversity),
         )

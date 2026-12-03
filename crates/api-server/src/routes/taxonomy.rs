@@ -1,14 +1,12 @@
 //! Module 3 routes — Taxonomy & Classification Explorer.
 //!
-//! The four planned routes (MASTERPLAN §8.2) compose the three public
-//! functions of the `taxonomy` crate: `generate_taxonomy_report`,
-//! `calculate_diversity` and `analyze_taxonomic_gap`. Database ids restart at
-//! 1 for every rank, while the pipeline expects one id space, so the species
-//! snapshot is converted with rank-qualified ids (see [`taxon_key`]).
-//!
-//! Grouping species into a tree is plain data shaping done here with private
-//! helpers, because the taxonomy crate may not export extra functions
-//! (planning §17.2).
+//! Exposes the taxonomy API endpoints by composing the public functions of the
+//! `taxonomy` crate: `build_taxonomy_tree`, `explore_taxon`,
+//! `calculate_diversity`, `generate_taxonomy_report`, `analyze_taxonomic_gap`,
+//! and `find_underrepresented_taxa`. Database ids restart at 1 for every rank,
+//! while the taxonomy tree and pipeline expect one id space, so the species
+//! snapshot is converted with rank-qualified ids (see [`taxon_key`]) and
+//! decoded back to database ids on output.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -18,8 +16,13 @@ use axum::Json;
 use kalimantanbio_shared::core::{Species, TaxonomicRank};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use taxonomy::types::{BioDataInput, ExplorationReport, RawSpeciesRecord, RawTaxonRecord, TaxonId};
-use taxonomy::{analyze_taxonomic_gap, calculate_diversity, generate_taxonomy_report};
+use taxonomy::types::{
+    BioDataInput, ExplorationReport, RawSpeciesRecord, RawTaxonRecord, Taxon, TaxonId, TaxonNode,
+};
+use taxonomy::{
+    analyze_taxonomic_gap, build_taxonomy_tree, calculate_diversity, explore_taxon,
+    find_underrepresented_taxa, generate_taxonomy_report,
+};
 
 use crate::AppState;
 
@@ -46,6 +49,13 @@ pub struct TreeParams {
     pub taxon: Option<String>,
     /// Deepest rank to return: `kingdom` … `species` (default `genus`).
     pub max_rank: Option<String>,
+}
+
+/// Query parameters of `GET /api/v1/taxonomy/explore`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExploreParams {
+    /// Taxon name to explore (any rank from kingdom to genus, case-insensitive).
+    pub taxon: String,
 }
 
 /// Query parameters of `GET /api/v1/taxonomy/diversity`.
@@ -197,67 +207,152 @@ fn run_report(input: &BioDataInput) -> Result<ExplorationReport, ApiError> {
     })
 }
 
-fn group_by_rank<'a>(
-    members: &[&'a Species],
-    rank: TaxonomicRank,
-) -> BTreeMap<(String, u64), Vec<&'a Species>> {
-    let mut groups: BTreeMap<(String, u64), Vec<&Species>> = BTreeMap::new();
-    for sp in members {
-        let (id, name) = taxon_at(sp, rank);
-        groups.entry((name.to_string(), id)).or_default().push(sp);
+/// Converts the species snapshot into rank-qualified domain `Taxon` nodes and
+/// remapped `Species` records so `taxonomy::build_taxonomy_tree` and
+/// `taxonomy::explore_taxon` keep colliding database IDs across ranks apart.
+fn build_domain_taxons_and_species(species: &[Species]) -> (Vec<Taxon>, Vec<Species>) {
+    let mut taxa: BTreeMap<u64, Taxon> = BTreeMap::new();
+    let mut remapped = Vec::with_capacity(species.len());
+    for sp in species {
+        for (depth, rank) in RANKS[..6].iter().enumerate() {
+            let (id, name) = taxon_at(sp, *rank);
+            let key = taxon_key(*rank, id);
+            taxa.entry(key.0).or_insert_with(|| Taxon {
+                id: key,
+                name: name.to_string(),
+                rank: *rank,
+                parent_id: (depth > 0)
+                    .then(|| taxon_key(RANKS[depth - 1], taxon_at(sp, RANKS[depth - 1]).0)),
+            });
+        }
+        let mut cloned = sp.clone();
+        cloned.taxonomy.genus_id = taxon_key(TaxonomicRank::Genus, sp.taxonomy.genus_id).0;
+        remapped.push(cloned);
     }
-    groups
+    (taxa.into_values().collect(), remapped)
 }
 
-fn make_node(
-    level: usize,
-    id: u64,
-    name: String,
-    members: &[&Species],
+fn rank_level(rank: TaxonomicRank) -> usize {
+    RANKS.iter().position(|r| *r == rank).unwrap_or(5)
+}
+
+fn species_grouped_by_genus(species: &[Species]) -> HashMap<TaxonId, Vec<&Species>> {
+    let mut grouped: HashMap<TaxonId, Vec<&Species>> = HashMap::new();
+    for sp in species {
+        grouped
+            .entry(taxon_key(TaxonomicRank::Genus, sp.taxonomy.genus_id))
+            .or_default()
+            .push(sp);
+    }
+    for members in grouped.values_mut() {
+        members.sort_by(|a, b| {
+            a.scientific_name
+                .cmp(&b.scientific_name)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+    }
+    grouped
+}
+
+fn to_tree_node(
+    node: &TaxonNode,
     max_level: usize,
+    species_by_genus: &HashMap<TaxonId, Vec<&Species>>,
 ) -> TreeNode {
-    let is_leaf = level == RANKS.len() - 1;
+    let level = rank_level(node.taxon.rank);
+    let children = if level >= max_level {
+        Vec::new()
+    } else if node.taxon.rank == TaxonomicRank::Genus {
+        species_by_genus
+            .get(&node.taxon.id)
+            .into_iter()
+            .flatten()
+            .map(|sp| TreeNode {
+                rank: TaxonomicRank::Species,
+                id: sp.id,
+                name: sp.scientific_name.clone(),
+                species_count: 1,
+                species_type: Some(sp.species_type.clone()),
+                children: Vec::new(),
+            })
+            .collect()
+    } else {
+        node.children
+            .iter()
+            .map(|child| to_tree_node(child, max_level, species_by_genus))
+            .collect()
+    };
+
     TreeNode {
-        rank: RANKS[level],
-        id,
-        name,
-        species_count: members.len(),
-        species_type: members
-            .first()
-            .filter(|_| is_leaf)
-            .map(|sp| sp.species_type.clone()),
-        children: if level < max_level {
-            children_of(members, level + 1, max_level)
-        } else {
-            Vec::new()
-        },
+        rank: node.taxon.rank,
+        id: decode_id(node.taxon.id),
+        name: node.taxon.name.clone(),
+        species_count: node.species_count,
+        species_type: None,
+        children,
     }
 }
 
-fn children_of(members: &[&Species], level: usize, max_level: usize) -> Vec<TreeNode> {
-    group_by_rank(members, RANKS[level])
-        .into_iter()
-        .map(|((name, id), group)| make_node(level, id, name, &group, max_level))
-        .collect()
+fn collect_matching_nodes<'a>(nodes: &'a [TaxonNode], query: &str, out: &mut Vec<&'a TaxonNode>) {
+    for node in nodes {
+        if name_matches(&node.taxon.name, query) {
+            out.push(node);
+        }
+        collect_matching_nodes(&node.children, query, out);
+    }
 }
 
 /// Whole tree, or the subtrees of every taxon called `taxon` (any rank).
+///
+/// Composes `taxonomy::build_taxonomy_tree` for the Kingdom..Genus hierarchy
+/// and attaches species leaves when `max_level` reaches `TaxonomicRank::Species`.
 fn build_tree(species: &[Species], taxon: Option<&str>, max_level: usize) -> Vec<TreeNode> {
-    let all: Vec<&Species> = species.iter().collect();
+    let (taxons, remapped) = build_domain_taxons_and_species(species);
+    let roots = build_taxonomy_tree(&taxons, &remapped);
+    let species_by_genus = species_grouped_by_genus(species);
+
     let Some(query) = taxon else {
-        return children_of(&all, 0, max_level);
+        return roots
+            .iter()
+            .map(|root| to_tree_node(root, max_level, &species_by_genus))
+            .collect();
     };
-    RANKS
+
+    let mut matched_nodes = Vec::new();
+    collect_matching_nodes(&roots, query, &mut matched_nodes);
+    let mut results: Vec<TreeNode> = matched_nodes
+        .into_iter()
+        .map(|node| to_tree_node(node, max_level, &species_by_genus))
+        .collect();
+
+    let mut matched_species: Vec<&Species> = species
         .iter()
-        .enumerate()
-        .flat_map(|(level, rank)| {
-            group_by_rank(&all, *rank)
-                .into_iter()
-                .filter(|((name, _), _)| name_matches(name, query))
-                .map(|((name, id), group)| make_node(level, id, name, &group, max_level))
-                .collect::<Vec<_>>()
-        })
-        .collect()
+        .filter(|sp| name_matches(&sp.scientific_name, query))
+        .collect();
+    matched_species.sort_by(|a, b| {
+        a.scientific_name
+            .cmp(&b.scientific_name)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    results.extend(matched_species.into_iter().map(|sp| TreeNode {
+        rank: TaxonomicRank::Species,
+        id: sp.id,
+        name: sp.scientific_name.clone(),
+        species_count: 1,
+        species_type: Some(sp.species_type.clone()),
+        children: Vec::new(),
+    }));
+
+    results
+}
+
+fn taxon_json(taxon: &Taxon) -> Value {
+    json!({
+        "id": decode_id(taxon.id),
+        "name": taxon.name,
+        "rank": taxon.rank,
+        "parent_id": taxon.parent_id.map(decode_id),
+    })
 }
 
 /// Species that belong to any taxon called `taxon` (any rank).
@@ -317,6 +412,66 @@ pub async fn get_tree(
         (Some(name), true) => Err(taxon_not_found(name)),
         _ => Ok(Json(json!({ "status": "success", "data": tree }))),
     }
+}
+
+/// `GET /api/v1/taxonomy/explore`
+///
+/// Explores a single taxon (kingdom through genus): returns its metadata,
+/// upward lineage to root, direct children, descendant species, and subtree
+/// diversity statistics. Composes `taxonomy::explore_taxon`.
+///
+/// # Arguments
+///
+/// * `state` - Shared species snapshot; `Err` yields `503 data_unavailable`.
+/// * `params` - Required `taxon` name (case-insensitive).
+///
+/// # Returns
+///
+/// `200` with `{"status":"success","data":{"taxon":...,"lineage":[...],
+/// "children":[...],"species":[...],"diversity":{...}}}`. Errors:
+/// `400 invalid_query`, `404 taxon_not_found`, `503 data_unavailable`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let response = get_explore(State(state), Query(params)).await;
+/// ```
+pub async fn get_explore(
+    State(state): State<AppState>,
+    Query(params): Query<ExploreParams>,
+) -> Result<Json<Value>, ApiError> {
+    if params.taxon.trim().is_empty() {
+        return Err(blank_taxon());
+    }
+    let species = snapshot(&state)?;
+    let (taxons, remapped) = build_domain_taxons_and_species(species);
+    let target = taxons
+        .iter()
+        .find(|taxon| name_matches(&taxon.name, &params.taxon))
+        .ok_or_else(|| taxon_not_found(&params.taxon))?;
+
+    let view = explore_taxon(&target.id, &taxons, &remapped)
+        .ok_or_else(|| taxon_not_found(&params.taxon))?;
+
+    let decoded_species: Vec<Species> = view
+        .species
+        .into_iter()
+        .map(|mut sp| {
+            sp.taxonomy.genus_id = decode_id(TaxonId(sp.taxonomy.genus_id));
+            sp
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "status": "success",
+        "data": {
+            "taxon": taxon_json(&view.taxon),
+            "lineage": view.lineage.iter().map(taxon_json).collect::<Vec<_>>(),
+            "children": view.children.iter().map(taxon_json).collect::<Vec<_>>(),
+            "species": decoded_species,
+            "diversity": view.diversity,
+        },
+    })))
 }
 
 /// `GET /api/v1/taxonomy/diversity`
@@ -467,12 +622,22 @@ async fn load_reference_genera() -> Result<HashSet<String>, String> {
         .map_err(|e| format!("checklist unreadable ({path}): {e}"))?;
     let names: Vec<String> =
         serde_json::from_str(&raw).map_err(|e| format!("checklist invalid ({path}): {e}"))?;
-    Ok(names.into_iter().collect())
+    let set: HashSet<String> = names
+        .into_iter()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect();
+    if set.is_empty() {
+        return Err(format!("checklist is empty ({path})"));
+    }
+    Ok(set)
 }
 
 /// Coverage of `reference` by the genera of `species`.
 ///
 /// `missing_taxa` and `coverage_score` come from `taxonomy::analyze_taxonomic_gap`.
+/// `represented` uses the same case-insensitive normalization so both lists
+/// partition the normalized reference checklist consistently.
 fn coverage(species: &[Species], reference: &HashSet<String>) -> Value {
     let ours: HashSet<String> = species
         .iter()
@@ -480,11 +645,24 @@ fn coverage(species: &[Species], reference: &HashSet<String>) -> Value {
         .filter(|genus| !genus.is_empty())
         .collect();
     let gap = analyze_taxonomic_gap(&ours, reference);
-    let represented: BTreeSet<String> = reference
+
+    let our_keys: HashSet<String> = ours.iter().map(|genus| genus.to_lowercase()).collect();
+    let mut ref_names: Vec<&str> = reference
         .iter()
-        .map(|genus| genus.trim().to_string())
-        .filter(|genus| ours.contains(genus))
+        .map(|genus| genus.trim())
+        .filter(|genus| !genus.is_empty())
         .collect();
+    ref_names.sort_unstable();
+    let mut spelling_of: BTreeMap<String, &str> = BTreeMap::new();
+    for name in ref_names {
+        spelling_of.entry(name.to_lowercase()).or_insert(name);
+    }
+    let represented: BTreeSet<String> = spelling_of
+        .into_iter()
+        .filter(|(key, _)| our_keys.contains(key))
+        .map(|(_, name)| name.to_string())
+        .collect();
+
     json!({
         "represented": represented,
         "missing_taxa": gap.missing_taxa,
@@ -493,37 +671,21 @@ fn coverage(species: &[Species], reference: &HashSet<String>) -> Value {
 }
 
 /// Families or genera with at most `max_species` species, fewest first.
-fn underrepresented(
-    species: &[Species],
-    rank: TaxonomicRank,
-    max_species: usize,
-) -> Result<Vec<Value>, ApiError> {
-    if species.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut rows: Vec<(String, u64, usize)> = if rank == TaxonomicRank::Family {
-        // Tahap 3 of the official pipeline already counts species per family.
-        let report = run_report(&build_input(species, HashSet::new()))?;
-        report
-            .richness_rank
-            .iter()
-            .map(|(taxon, count)| (taxon.name.clone(), decode_id(taxon.id), *count))
-            .collect()
-    } else {
-        let all: Vec<&Species> = species.iter().collect();
-        group_by_rank(&all, rank)
-            .into_iter()
-            .map(|((name, id), members)| (name, id, members.len()))
-            .collect()
-    };
-    rows.retain(|row| row.2 <= max_species);
-    rows.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
-    Ok(rows
+///
+/// Composes `taxonomy::find_underrepresented_taxa`.
+fn underrepresented(species: &[Species], rank: TaxonomicRank, max_species: usize) -> Vec<Value> {
+    find_underrepresented_taxa(species, max_species)
         .into_iter()
-        .map(|(name, id, count)| {
-            json!({ "rank": rank, "id": id, "name": name, "species_count": count })
+        .filter(|entry| entry.taxon.rank == rank)
+        .map(|entry| {
+            json!({
+                "rank": entry.taxon.rank,
+                "id": entry.taxon.id.0,
+                "name": entry.taxon.name,
+                "species_count": entry.species_count,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// `GET /api/v1/taxonomy/gaps`
@@ -561,7 +723,7 @@ pub async fn get_gaps(
         Some(_) => return Err(invalid_rank("rank must be family or genus")),
     };
     let species = snapshot(&state)?;
-    let few = underrepresented(species, rank, params.max_species.unwrap_or(1))?;
+    let few = underrepresented(species, rank, params.max_species.unwrap_or(1));
 
     let (coverage, note) = match load_reference_genera().await {
         Ok(reference) => (Some(coverage(species, &reference)), Value::Null),
@@ -711,6 +873,25 @@ mod tests {
         assert_eq!(report["coverage_score"], json!(0.5));
     }
 
+    #[test]
+    fn coverage_matches_represented_case_insensitively() {
+        let data = vec![sp(
+            1,
+            "shorea leprosula",
+            "Endemic",
+            (1, "Dipterocarpaceae"),
+            (1, "shorea"),
+        )];
+        let reference: HashSet<String> = ["Shorea", "Vatica", "  "]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let report = coverage(&data, &reference);
+        assert_eq!(report["represented"], json!(["Shorea"]));
+        assert_eq!(report["missing_taxa"], json!(["Vatica"]));
+        assert_eq!(report["coverage_score"], json!(0.5));
+    }
+
     #[tokio::test]
     async fn tree_returns_nested_kingdoms() {
         let (status, body) = get("/api/v1/taxonomy/tree").await;
@@ -819,11 +1000,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn explore_returns_lineage_children_species_and_diversity() {
+        let (status, body) = get("/api/v1/taxonomy/explore?taxon=hominidae").await;
+        assert_eq!(status, StatusCode::OK);
+        let data = &body["data"];
+        assert_eq!(data["taxon"]["name"], "Hominidae");
+        assert_eq!(data["taxon"]["id"], 5);
+        assert_eq!(
+            names(&data["lineage"]),
+            vec!["Hominidae", "Primates", "Mammalia", "Chordata", "Animalia"]
+        );
+        assert_eq!(names(&data["children"]), vec!["Pongo"]);
+        assert_eq!(data["species"].as_array().unwrap().len(), 2);
+        assert_eq!(data["species"][0]["taxonomy"]["genus_id"], 6);
+        assert_eq!(data["diversity"]["total_species"], 2);
+        assert_eq!(data["diversity"]["endemic_species_count"], 1);
+
+        let (status, body) = get("/api/v1/taxonomy/explore?taxon=%20").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_query"))
+        );
+        let (status, body) = get("/api/v1/taxonomy/explore?taxon=Nothing").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("taxon_not_found"))
+        );
+    }
+
+    #[tokio::test]
     async fn data_source_outage_returns_503() {
         let state = AppState {
             species: Arc::new(Err("database unreachable".to_string())),
         };
-        for uri in ["tree", "diversity", "endemic", "gaps"] {
+        for uri in [
+            "tree",
+            "explore?taxon=Hominidae",
+            "diversity",
+            "endemic",
+            "gaps",
+        ] {
             let (status, body) = get_with(state.clone(), &format!("/api/v1/taxonomy/{uri}")).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
             assert_eq!(body["code"], "data_unavailable");
