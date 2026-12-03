@@ -225,9 +225,8 @@ pub(crate) fn calculate_all_pairs(
 
 /// Find the highest-scoring pair involving a target species.
 ///
-/// Planned Stage 4 helper (planning §7). It is not yet wired into
-/// `compare_species`; the `dead_code` allowance marks it as intentionally
-/// retained until the similar-species API is exposed.
+/// Stage 4 helper (planning §7), consumed by the summary to name each
+/// species' closest match.
 ///
 /// # Arguments
 ///
@@ -244,7 +243,6 @@ pub(crate) fn calculate_all_pairs(
 /// ```rust,ignore
 /// let best = find_most_similar(target_id, &scores);
 /// ```
-#[allow(dead_code)]
 pub(crate) fn find_most_similar(
     target_id: u64,
     scores: &[SimilarityScore],

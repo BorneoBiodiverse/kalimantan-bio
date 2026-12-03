@@ -132,3 +132,41 @@ fn summary_snapshot_on_fixture_species() {
 
     assert_eq!(summary, expected_snapshot);
 }
+
+#[test]
+fn summary_names_each_remaining_species_closest_match() {
+    let row = |id: u64, name: &str| SpeciesAttributeRow {
+        species_id: id,
+        scientific_name: name.to_string(),
+        common_name: String::new(),
+        taxonomy_path: "Animalia > Chordata".to_string(),
+        species_type: "Endemic".to_string(),
+        iucn: "CR".to_string(),
+        cites: "Appendix I".to_string(),
+        p106: "Dilindungi".to_string(),
+        observation_count: 1,
+        kabupaten_list: Vec::new(),
+        is_verified: true,
+    };
+    let matrix = vec![row(1, "Alpha"), row(2, "Beta"), row(3, "Gamma")];
+
+    let pair = |a: u64, b: u64, total: f64| SimilarityScore {
+        species_a_id: a,
+        species_b_id: b,
+        taxonomy_score: total,
+        conservation_score: total,
+        type_score: total,
+        distribution_score: total,
+        total_score: total,
+    };
+    let scores = vec![pair(1, 2, 0.40), pair(1, 3, 0.90), pair(2, 3, 0.60)];
+
+    let summary = build_summary(&matrix, &[], &[], &[], &scores);
+
+    assert!(summary.contains(
+        "Pasangan paling mirip adalah Alpha (ID 1) dan Gamma (ID 3) dengan skor kemiripan 0.90."
+    ));
+    assert!(summary.ends_with(
+        "Spesies 2 paling mirip dengan Beta (ID 2) dan Gamma (ID 3) dengan skor kemiripan 0.60."
+    ));
+}
