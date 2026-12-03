@@ -371,6 +371,14 @@ mod tests {
     use super::*;
     use crate::types::TaxonId;
 
+// ============================================================
+// 1. GENUS EXTRACTION TESTS
+// Tujuan:
+// Menguji proses pengambilan nama genus dari data taksonomi,
+// termasuk penyaringan rank genus dan penanganan nama kosong
+// atau yang hanya berisi whitespace.
+// ============================================================
+
     #[test]
     fn test_extract_our_genera_filters_only_genera() {
         let taxons = vec![
@@ -450,6 +458,14 @@ mod tests {
         assert!(genera.contains("Durio"));
     }
 
+// ============================================================
+// 2. MISSING TAXA DETECTION TESTS
+// Tujuan:
+// Menguji proses identifikasi genus yang belum tersedia dalam
+// database berdasarkan perbandingan dengan data referensi,
+// termasuk kondisi seluruh genus tersedia atau tidak tersedia.
+// ============================================================
+
     #[test]
     fn test_find_missing_taxa_scenario_2_planning() {
         // From Planning_Modul_3_Taxonomy §15 Skenario 2:
@@ -499,6 +515,14 @@ mod tests {
         );
     }
 
+// ============================================================
+// 3. COVERAGE CALCULATION TESTS
+// Tujuan:
+// Menguji perhitungan nilai cakupan genus berdasarkan jumlah
+// genus yang terwakili dibandingkan dengan jumlah genus pada
+// data referensi, termasuk kondisi data kosong.
+// ============================================================
+
     #[test]
     fn test_calculate_coverage_score() {
         assert_eq!(calculate_coverage_score(80, 100), 0.80);
@@ -507,6 +531,14 @@ mod tests {
         assert_eq!(calculate_coverage_score(0, 0), 0.0);
         assert_eq!(calculate_coverage_score(50, 0), 0.0);
     }
+
+// ============================================================
+// 4. GAP REPORT GENERATION TESTS
+// Tujuan:
+// Menguji proses pembuatan laporan kesenjangan taksonomi,
+// termasuk daftar genus yang belum tersedia dan nilai
+// coverage score yang dihasilkan.
+// ============================================================
 
     #[test]
     fn test_generate_gap_report() {
@@ -519,6 +551,15 @@ mod tests {
         );
         assert_eq!(report.coverage_score, 0.75);
     }
+
+// ============================================================
+// 5. TAXONOMIC GAP ANALYSIS TESTS
+// Tujuan:
+// Menguji proses analisis kesenjangan taksonomi secara
+// menyeluruh, termasuk perbandingan data internal dengan
+// referensi, normalisasi nama genus, penanganan perbedaan
+// huruf besar-kecil, serta perhitungan coverage score.
+// ============================================================
 
     #[test]
     fn test_analyze_taxonomic_gap_full_pipeline() {

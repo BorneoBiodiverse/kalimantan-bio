@@ -224,6 +224,12 @@ mod tests {
     use super::*;
     use kalimantanbio_shared::core::TaxonomicRank;
 
+// ============================================================
+// 1. TAXONOMY MAP TESTS
+// Tujuan:
+// Menguji pembentukan peta hubungan parent-child antar takson.
+// ============================================================
+
     #[test]
     fn test_build_taxonomy_map() {
         let taxons = vec![
@@ -253,6 +259,13 @@ mod tests {
 
         assert_eq!(result.len(), 1);
     }
+
+// ============================================================
+// 2. TAXONOMIC LINEAGE TESTS
+// Tujuan:
+// Menguji penelusuran hierarki takson dari suatu node
+// menuju parent hingga mencapai root.
+// ============================================================
 
     #[test]
     fn test_get_lineage() {
@@ -290,6 +303,37 @@ mod tests {
     }
 
     #[test]
+    fn test_get_lineage_stops_on_cycle() {
+        let taxons = vec![
+            Taxon {
+                id: TaxonId(1),
+                name: "A".to_string(),
+                rank: TaxonomicRank::Family,
+                parent_id: Some(TaxonId(2)),
+            },
+            Taxon {
+                id: TaxonId(2),
+                name: "B".to_string(),
+                rank: TaxonomicRank::Genus,
+                parent_id: Some(TaxonId(1)),
+            },
+        ];
+
+        let map: HashMap<TaxonId, Taxon> =
+            taxons.into_iter().map(|taxon| (taxon.id, taxon)).collect();
+
+        let lineage = get_lineage(&TaxonId(2), &map);
+
+        assert_eq!(lineage.len(), 2);
+    }
+
+// ============================================================
+// 3. GENUS EXTRACTION TESTS
+// Tujuan:
+// Menguji ekstraksi takson yang memiliki tingkatan (rank) genus.
+// ============================================================
+
+    #[test]
     fn test_extract_our_genera() {
         let taxa = vec![
             Taxon {
@@ -318,30 +362,5 @@ mod tests {
         assert!(result.contains("Shorea"));
         assert!(result.contains("Hopea"));
         assert!(!result.contains("Dipterocarpaceae"));
-    }
-
-    #[test]
-    fn test_get_lineage_stops_on_cycle() {
-        let taxons = vec![
-            Taxon {
-                id: TaxonId(1),
-                name: "A".to_string(),
-                rank: TaxonomicRank::Family,
-                parent_id: Some(TaxonId(2)),
-            },
-            Taxon {
-                id: TaxonId(2),
-                name: "B".to_string(),
-                rank: TaxonomicRank::Genus,
-                parent_id: Some(TaxonId(1)),
-            },
-        ];
-
-        let map: HashMap<TaxonId, Taxon> =
-            taxons.into_iter().map(|taxon| (taxon.id, taxon)).collect();
-
-        let lineage = get_lineage(&TaxonId(2), &map);
-
-        assert_eq!(lineage.len(), 2);
     }
 }

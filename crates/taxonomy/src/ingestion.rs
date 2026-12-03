@@ -262,6 +262,13 @@ mod tests {
     use super::*;
     use kalimantanbio_shared::core::TaxonomicRank;
 
+  // ============================================================
+    // 1. TAXON PARSING TESTS
+    // Tujuan:
+    // Menguji proses parsing data takson, termasuk validasi
+    // input kosong, nama kosong, dan ID yang duplikat.
+    // ============================================================
+
     #[test]
     fn test_parse_taxons_valid() {
         let raw = vec![
@@ -326,6 +333,13 @@ mod tests {
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 
+// ============================================================
+// 2. SPECIES PARSING TESTS
+// Tujuan:
+// Menguji proses parsing data spesies, termasuk validasi
+// nama ilmiah, ID duplikat, dan species_type.
+// ============================================================
+
     #[test]
     fn test_parse_species_valid() {
         let raw = vec![
@@ -388,6 +402,39 @@ mod tests {
         let result = parse_species(&raw);
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
+
+ #[test]
+    fn test_parse_species_trims_species_type() {
+        let raw = vec![RawSpeciesRecord {
+            id: 1,
+            scientific_name: "Shorea leprosula".to_string(),
+            genus_id: TaxonId(10),
+            species_type: "  Endemic ".to_string(),
+        }];
+
+        let species = parse_species(&raw).unwrap();
+        assert_eq!(species[0].species_type, "Endemic");
+    }
+
+    #[test]
+    fn test_parse_species_empty_species_type() {
+        let raw = vec![RawSpeciesRecord {
+            id: 1,
+            scientific_name: "Shorea leprosula".to_string(),
+            genus_id: TaxonId(10),
+            species_type: "   ".to_string(),
+        }];
+
+        let result = parse_species(&raw);
+        assert!(matches!(result, Err(PipelineError::Validation(_))));
+    }
+
+ // ============================================================
+    // 3. TAXONOMIC HIERARCHY VALIDATION TESTS
+    // Tujuan:
+    // Menguji validitas hubungan parent-child antar takson,
+    // termasuk orphan node, self-reference, dan circular reference.
+    // ============================================================
 
     #[test]
     fn test_validate_hierarchy_valid_tree() {
@@ -469,31 +516,5 @@ mod tests {
     fn test_validate_hierarchy_empty() {
         let taxons = vec![];
         assert!(validate_hierarchy(&taxons));
-    }
-
-    #[test]
-    fn test_parse_species_trims_species_type() {
-        let raw = vec![RawSpeciesRecord {
-            id: 1,
-            scientific_name: "Shorea leprosula".to_string(),
-            genus_id: TaxonId(10),
-            species_type: "  Endemic ".to_string(),
-        }];
-
-        let species = parse_species(&raw).unwrap();
-        assert_eq!(species[0].species_type, "Endemic");
-    }
-
-    #[test]
-    fn test_parse_species_empty_species_type() {
-        let raw = vec![RawSpeciesRecord {
-            id: 1,
-            scientific_name: "Shorea leprosula".to_string(),
-            genus_id: TaxonId(10),
-            species_type: "   ".to_string(),
-        }];
-
-        let result = parse_species(&raw);
-        assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 }
