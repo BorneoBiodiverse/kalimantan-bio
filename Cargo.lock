@@ -35,6 +35,7 @@ dependencies = [
  "species-search",
  "taxonomy",
  "tokio",
+ "tower",
  "tower-http",
 ]
 

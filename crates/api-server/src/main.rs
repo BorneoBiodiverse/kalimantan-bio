@@ -10,10 +10,13 @@
 #![warn(missing_docs)]
 
 mod routes;
+mod state;
 
 use axum::Router;
 use std::net::SocketAddr;
 use tower_http::cors::CorsLayer;
+
+pub use state::AppState;
 
 /// Build the unified application router with all module routes.
 ///
@@ -24,11 +27,11 @@ use tower_http::cors::CorsLayer;
 /// # Example
 ///
 /// ```rust,ignore
-/// pub fn build_routes() -> Router {
-///     build_router()
+/// pub fn build_routes(state: AppState) -> Router {
+///     build_router(state)
 /// }
 /// ```
-pub fn build_router() -> Router {
+pub fn build_router(state: AppState) -> Router {
     Router::new()
         // Module 1 — Intelligent Species Search
         .route(
@@ -76,12 +79,14 @@ pub fn build_router() -> Router {
             axum::routing::get(routes::knowledge::export_citations),
         )
         .layer(CorsLayer::permissive())
+        .with_state(state)
 }
 
 /// Application entry point.
 #[tokio::main]
 pub async fn main() {
-    let app = build_router();
+    let state = AppState::unavailable("database integration is not configured");
+    let app = build_router(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
     let listener = tokio::net::TcpListener::bind(addr)
         .await
