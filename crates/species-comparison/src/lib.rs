@@ -106,18 +106,18 @@ pub fn compare_species(
     let scores = crate::scoring::calculate_all_pairs(&selected, &obs_map, &weights);
 
     // 7. Human-readable summary.
-    let summary =
-        crate::summary::build_summary(&matrix, &shared, &unique, &distinguishing, &scores);
-
-    Ok(ComparisonResult {
+    let mut result = ComparisonResult {
         query: query.clone(),
         attribute_matrix: matrix,
         shared_attributes: shared,
         unique_attributes: unique,
         distinguishing_characteristics: distinguishing,
         similarity_scores: scores,
-        summary,
-    })
+        summary: String::new(),
+    };
+    result.summary = crate::summary::generate_summary(&result);
+
+    Ok(result)
 }
 
 #[cfg(test)]

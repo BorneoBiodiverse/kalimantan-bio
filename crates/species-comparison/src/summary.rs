@@ -90,7 +90,6 @@ pub(crate) fn build_summary(
 /// # Returns
 ///
 /// The formatted summary paragraph string.
-#[allow(dead_code)]
 pub(crate) fn generate_summary(result: &ComparisonResult) -> String {
     build_summary(
         &result.attribute_matrix,
