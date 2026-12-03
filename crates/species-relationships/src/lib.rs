@@ -4,11 +4,13 @@
 //! Discovers and explains relationships between species: related-species
 //! discovery, relationship scoring, explanations, and network data generation.
 //!
-//! Public API: `explore_relationships` and `calculate_relationship`. Internal
-//! helpers (evidence extraction, scoring, explanation, network building) stay
-//! private within domain-specific modules.
+//! Public API: `explore_relationships`, `calculate_relationship`, and the
+//! revision functions `validate_revision`, `apply_revision`,
+//! `apply_approved_revisions`. Internal helpers (evidence extraction, scoring,
+//! explanation, network building) stay private within domain-specific modules.
 
 pub mod error;
+pub mod revision;
 pub mod types;
 
 pub(crate) mod discovery;
@@ -23,8 +25,12 @@ pub(crate) mod test_fixtures;
 use kalimantanbio_shared::core::Species;
 
 pub use crate::error::ExplorerError;
+pub use crate::revision::{apply_approved_revisions, apply_revision, validate_revision};
 pub use crate::scoring::calculate_relationship;
-pub use crate::types::{ExplorerResult, RelationshipQuery, ScoreWeights, SpeciesId};
+pub use crate::types::{
+    ExplorerResult, RelationshipQuery, RelationshipRevision, RevisionAction, RevisionField,
+    RevisionStatus, ScoreWeights, SpeciesId,
+};
 
 /// Explore all relationships around a center species.
 ///

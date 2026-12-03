@@ -20,4 +20,10 @@ pub enum ExplorerError {
     /// The center species was not found.
     #[error("species not found: {0}")]
     SpeciesNotFound(SpeciesId),
+    /// A revision proposal or state transition is invalid.
+    #[error("invalid revision: {0}")]
+    InvalidRevision(String),
+    /// The referenced revision does not exist.
+    #[error("revision not found: {0}")]
+    RevisionNotFound(u64),
 }
