@@ -329,14 +329,12 @@ mod tests {
         ]
     }
 
-// ============================================================
 // 1. DIVERSITY CALCULATION TESTS
 // Tujuan:
 // Menguji proses perhitungan statistik keanekaragaman spesies,
 // termasuk jumlah famili, genus, total spesies, dan spesies
 // endemik, serta penanganan dataset kosong dan variasi penulisan
 // species_type.
-// ============================================================
 
     #[test]
     fn test_calculate_diversity_counts_families_genera_and_endemics() {
@@ -379,14 +377,12 @@ mod tests {
         assert_eq!(calculate_diversity(&species).endemic_species_count, 1);
     }
 
-// ============================================================
 // 2. ENDEMIC TAXA FILTERING TESTS
 // Tujuan:
 // Menguji proses penyaringan takson berdasarkan keberadaan
 // spesies endemik, termasuk identifikasi genus dan famili
 // yang memiliki spesies endemik serta penanganan kondisi
 // ketika tidak terdapat spesies endemik.
-// ============================================================
 
     #[test]
     fn test_filter_endemic_taxa_keeps_only_affected_genus_and_family() {
@@ -449,14 +445,12 @@ mod tests {
         assert!(filter_endemic_taxa(&taxons, &species).is_empty());
     }
 
-// ============================================================
 // 3. TAXON RICHNESS RANKING TESTS
 // Tujuan:
 // Menguji proses pemeringkatan famili berdasarkan jumlah
 // spesies, termasuk pengurutan dari jumlah terbanyak,
 // penanganan jumlah yang sama berdasarkan nama famili,
 // serta kondisi dataset kosong.
-// ============================================================
 
     #[test]
     fn test_rank_taxon_richness_sorts_by_species_count() {
@@ -518,13 +512,11 @@ mod tests {
         assert!(rank_taxon_richness(&map, &[]).is_empty());
     }
 
-// ============================================================
 // 4. SUBTREE SPECIES RETRIEVAL TESTS
 // Tujuan:
 // Menguji pengambilan data spesies berdasarkan subtree
 // taksonomi, khususnya memastikan spesies dalam suatu
 // famili dapat dikumpulkan melalui hubungan genus dan famili.
-// ============================================================
 
     #[test]
     fn test_get_subtree_species_re_export_collects_family_species() {

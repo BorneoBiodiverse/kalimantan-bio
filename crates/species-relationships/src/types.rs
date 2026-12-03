@@ -28,6 +28,28 @@ pub struct ScoreWeights {
     pub characteristic: f64,
 }
 
+impl Default for ScoreWeights {
+    /// Bobot pipeline A5: taksonomi `0.50`, habitat `0.30`, karakteristik `0.20`.
+    fn default() -> Self {
+        Self {
+            taxonomy: 0.5,
+            habitat: 0.3,
+            characteristic: 0.2,
+        }
+    }
+}
+
+impl ScoreWeights {
+    /// Bobot untuk satu dimensi bukti.
+    pub(crate) fn weight(&self, kind: AttributeKind) -> f64 {
+        match kind {
+            AttributeKind::Taxonomy => self.taxonomy,
+            AttributeKind::Habitat => self.habitat,
+            AttributeKind::Characteristic => self.characteristic,
+        }
+    }
+}
+
 /// Query for relationship exploration.
 #[derive(Debug, Clone, Serialize)]
 pub struct RelationshipQuery {
@@ -42,7 +64,7 @@ pub struct RelationshipQuery {
 }
 
 /// Evidence collected for one relationship dimension.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AttributeEvidence {
     /// Evidence basis.
     pub attribute: AttributeKind,
@@ -122,15 +144,4 @@ pub struct ExplorerResult {
     pub scoring_version: String,
 }
 
-/// Errors reported by the exploration pipeline.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum ExplorerError {
-    /// The query is invalid.
-    InvalidQuery(String),
-    /// The weights are invalid.
-    InvalidWeights,
-    /// The dataset is invalid.
-    InvalidDataset(String),
-    /// The center species was not found.
-    SpeciesNotFound(SpeciesId),
-}
+pub use crate::error::ExplorerError;

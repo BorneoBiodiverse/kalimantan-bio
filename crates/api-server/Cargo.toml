@@ -20,4 +20,5 @@ species-relationships = { path = "../species-relationships" }
 taxonomy = { path = "../taxonomy" }
 species-comparison = { path = "../species-comparison" }
 knowledge-citations = { path = "../knowledge-citations" }
+[dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

@@ -224,11 +224,9 @@ mod tests {
     use super::*;
     use kalimantanbio_shared::core::TaxonomicRank;
 
-// ============================================================
 // 1. TAXONOMY MAP TESTS
 // Tujuan:
 // Menguji pembentukan peta hubungan parent-child antar takson.
-// ============================================================
 
     #[test]
     fn test_build_taxonomy_map() {
@@ -260,12 +258,10 @@ mod tests {
         assert_eq!(result.len(), 1);
     }
 
-// ============================================================
 // 2. TAXONOMIC LINEAGE TESTS
 // Tujuan:
 // Menguji penelusuran hierarki takson dari suatu node
 // menuju parent hingga mencapai root.
-// ============================================================
 
     #[test]
     fn test_get_lineage() {
@@ -327,11 +323,9 @@ mod tests {
         assert_eq!(lineage.len(), 2);
     }
 
-// ============================================================
 // 3. GENUS EXTRACTION TESTS
 // Tujuan:
 // Menguji ekstraksi takson yang memiliki tingkatan (rank) genus.
-// ============================================================
 
     #[test]
     fn test_extract_our_genera() {

@@ -262,12 +262,10 @@ mod tests {
     use super::*;
     use kalimantanbio_shared::core::TaxonomicRank;
 
-  // ============================================================
     // 1. TAXON PARSING TESTS
     // Tujuan:
     // Menguji proses parsing data takson, termasuk validasi
     // input kosong, nama kosong, dan ID yang duplikat.
-    // ============================================================
 
     #[test]
     fn test_parse_taxons_valid() {
@@ -333,12 +331,10 @@ mod tests {
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 
-// ============================================================
 // 2. SPECIES PARSING TESTS
 // Tujuan:
 // Menguji proses parsing data spesies, termasuk validasi
 // nama ilmiah, ID duplikat, dan species_type.
-// ============================================================
 
     #[test]
     fn test_parse_species_valid() {
@@ -403,7 +399,7 @@ mod tests {
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 
- #[test]
+    #[test]
     fn test_parse_species_trims_species_type() {
         let raw = vec![RawSpeciesRecord {
             id: 1,
@@ -429,12 +425,10 @@ mod tests {
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 
- // ============================================================
     // 3. TAXONOMIC HIERARCHY VALIDATION TESTS
     // Tujuan:
     // Menguji validitas hubungan parent-child antar takson,
     // termasuk orphan node, self-reference, dan circular reference.
-    // ============================================================
 
     #[test]
     fn test_validate_hierarchy_valid_tree() {
