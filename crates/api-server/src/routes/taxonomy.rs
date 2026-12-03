@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use kalimantanbio_shared::core::{Species, TaxonomicRank};
+use kalimantanbio_shared::core::{Observation, Species, TaxonomicRank};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use taxonomy::types::{
@@ -21,7 +21,8 @@ use taxonomy::types::{
 };
 use taxonomy::{
     analyze_taxonomic_gap, build_taxonomy_tree, calculate_diversity, explore_taxon,
-    find_underrepresented_taxa, generate_taxonomy_report,
+    find_underrepresented_taxa, generate_taxonomy_report, resolve_scientific_name,
+    summarize_taxonomic_distribution,
 };
 
 use crate::AppState;
@@ -74,6 +75,20 @@ pub struct GapParams {
     pub max_species: Option<usize>,
 }
 
+/// Query parameters of `GET /api/v1/taxonomy/distribution`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DistributionParams {
+    /// Optional taxon name (any rank, case-insensitive); default is the whole dataset.
+    pub taxon: Option<String>,
+}
+
+/// Query parameters of `GET /api/v1/taxonomy/synonyms`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SynonymParams {
+    /// Scientific name (synonym or accepted name) to resolve.
+    pub name: String,
+}
+
 /// A node of the nested taxonomic tree.
 #[derive(Debug, Serialize)]
 struct TreeNode {
@@ -100,6 +115,17 @@ fn snapshot(state: &AppState) -> Result<&Vec<Species>, ApiError> {
             StatusCode::SERVICE_UNAVAILABLE,
             "data_unavailable",
             "species data source is temporarily unavailable",
+        )
+    })
+}
+
+fn observations_snapshot(state: &AppState) -> Result<&Vec<Observation>, ApiError> {
+    state.observations.as_ref().as_ref().map_err(|reason| {
+        eprintln!("[api-server] observation data source unavailable: {reason}");
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "data_unavailable",
+            "observation data source is temporarily unavailable",
         )
     })
 }
@@ -741,6 +767,98 @@ pub async fn get_gaps(
     })))
 }
 
+/// `GET /api/v1/taxonomy/distribution`
+///
+/// Geographic distribution summary of a selected taxonomic group (or the full
+/// dataset) across provinces and regencies. Composes
+/// `taxonomy::summarize_taxonomic_distribution`.
+///
+/// # Arguments
+///
+/// * `state` - Shared species and observations snapshots; `Err` yields `503 data_unavailable`.
+/// * `params` - Optional `taxon` name (any rank, case-insensitive).
+///
+/// # Returns
+///
+/// `200` with `{"status":"success","data":<TaxonomicDistribution>}`. Errors:
+/// `400 invalid_query`, `404 taxon_not_found`, `503 data_unavailable`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let response = get_distribution(State(state), Query(params)).await;
+/// ```
+pub async fn get_distribution(
+    State(state): State<AppState>,
+    Query(params): Query<DistributionParams>,
+) -> Result<Json<Value>, ApiError> {
+    let species = snapshot(&state)?;
+    let observations = observations_snapshot(&state)?;
+    if params.taxon.as_deref().is_some_and(|t| t.trim().is_empty()) {
+        return Err(blank_taxon());
+    }
+    let summary = summarize_taxonomic_distribution(params.taxon.as_deref(), species, observations);
+    if let Some(name) = params.taxon.as_deref() {
+        if summary.total_species == 0 {
+            return Err(taxon_not_found(name));
+        }
+    }
+    Ok(Json(json!({ "status": "success", "data": summary })))
+}
+
+/// `GET /api/v1/taxonomy/synonyms`
+///
+/// Resolves a scientific name (historical synonym or accepted name) to its
+/// currently accepted name, known synonyms, and matching platform species.
+/// Composes `taxonomy::resolve_scientific_name` using the configured synonym
+/// mapping (dummy fixture until a production nomenclature source is wired).
+///
+/// # Arguments
+///
+/// * `state` - Shared species snapshot and synonym mappings.
+/// * `params` - Required `name` query parameter.
+///
+/// # Returns
+///
+/// `200` with `{"status":"success","data":<NameResolution>,"synonym_source":"dummy"}`.
+/// Errors: `400 invalid_query`, `404 name_not_found`, `503 data_unavailable`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let response = get_synonyms(State(state), Query(params)).await;
+/// ```
+pub async fn get_synonyms(
+    State(state): State<AppState>,
+    Query(params): Query<SynonymParams>,
+) -> Result<Json<Value>, ApiError> {
+    if params.name.trim().is_empty() {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_query",
+            "name must not be empty",
+        ));
+    }
+    let species = snapshot(&state)?;
+    let resolved = resolve_scientific_name(&params.name, species, &state.synonyms).ok_or_else(
+        || {
+            error(
+                StatusCode::NOT_FOUND,
+                "name_not_found",
+                format!(
+                    "no accepted name or synonym recorded for '{}'",
+                    params.name.trim()
+                ),
+            )
+        },
+    )?;
+    Ok(Json(json!({
+        "status": "success",
+        "data": resolved,
+        "synonym_source": "dummy",
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,14 +871,24 @@ mod tests {
 
     /// Shared fixture: 5 species; families 5 (Hominidae ×2), 8 (Felidae ×2), 15.
     fn fixture_state() -> AppState {
-        let path = concat!(
+        let species_path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/species.json"
         );
-        let raw = std::fs::read_to_string(path).expect("fixture must exist");
-        let species: Vec<Species> = serde_json::from_str(&raw).expect("fixture must parse");
+        let obs_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shared/fixtures/observations.json"
+        );
+        let raw_species = std::fs::read_to_string(species_path).expect("species fixture must exist");
+        let raw_obs = std::fs::read_to_string(obs_path).expect("observations fixture must exist");
+        let species: Vec<Species> =
+            serde_json::from_str(&raw_species).expect("species fixture must parse");
+        let observations: Vec<Observation> =
+            serde_json::from_str(&raw_obs).expect("observations fixture must parse");
         AppState {
             species: Arc::new(Ok(species)),
+            observations: Arc::new(Ok(observations)),
+            synonyms: Arc::new(taxonomy::dummy_synonym_records()),
         }
     }
 
@@ -1029,16 +1157,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn distribution_summarizes_regions_for_dataset_and_taxon() {
+        let (status, all) = get("/api/v1/taxonomy/distribution").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(all["data"]["taxon_name"], "All");
+        assert_eq!(all["data"]["total_species"], 5);
+        assert_eq!(all["data"]["observed_species_count"], 4);
+        assert_eq!(all["data"]["regions"].as_array().unwrap().len(), 2);
+
+        let (status, fam) = get("/api/v1/taxonomy/distribution?taxon=Hominidae").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(fam["data"]["total_species"], 2);
+        assert_eq!(fam["data"]["regions"][0]["province_name"], "Kalimantan Tengah");
+        assert_eq!(fam["data"]["regions"][0]["observation_count"], 4);
+
+        let (status, body) = get("/api/v1/taxonomy/distribution?taxon=%20").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_query"))
+        );
+        let (status, body) = get("/api/v1/taxonomy/distribution?taxon=Nothing").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("taxon_not_found"))
+        );
+    }
+
+    #[tokio::test]
+    async fn synonyms_resolve_historical_and_accepted_names() {
+        let (status, body) = get("/api/v1/taxonomy/synonyms?name=Simia%20pygmaeus").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["accepted_name"], "Pongo pygmaeus");
+        assert_eq!(body["data"]["matched_as_synonym"], true);
+        assert_eq!(body["data"]["species"]["id"], 1);
+        assert_eq!(body["synonym_source"], "dummy");
+
+        let (status, body) = get("/api/v1/taxonomy/synonyms?name=Panthera%20tigris").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["accepted_name"], "Panthera tigris");
+        assert_eq!(body["data"]["matched_as_synonym"], false);
+        assert_eq!(body["data"]["synonyms"], json!(["Felis tigris"]));
+
+        let (status, body) = get("/api/v1/taxonomy/synonyms?name=%20").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_query"))
+        );
+        let (status, body) = get("/api/v1/taxonomy/synonyms?name=Unknown").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("name_not_found"))
+        );
+    }
+
+    #[tokio::test]
     async fn data_source_outage_returns_503() {
-        let state = AppState {
-            species: Arc::new(Err("database unreachable".to_string())),
-        };
+        let state = AppState::unavailable("database unreachable");
         for uri in [
             "tree",
             "explore?taxon=Hominidae",
             "diversity",
             "endemic",
             "gaps",
+            "distribution",
+            "synonyms?name=Pongo%20pygmaeus",
         ] {
             let (status, body) = get_with(state.clone(), &format!("/api/v1/taxonomy/{uri}")).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use kalimantanbio_shared::core::{Species, TaxonomicRank};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Identifier of a taxon in the taxonomy tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -142,4 +142,59 @@ pub struct UnderrepresentedTaxon {
     pub taxon: Taxon,
     /// Number of species of this taxon present in the dataset.
     pub species_count: usize,
+}
+
+/// Geographic distribution summary of a taxonomic group within one province.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RegionDistribution {
+    /// Province name (e.g. `"Kalimantan Tengah"`).
+    pub province_name: String,
+    /// Distinct regencies (kabupaten) with observations in this province, sorted alphabetically.
+    pub kabupaten_names: Vec<String>,
+    /// Number of distinct species from the taxonomic group observed in this province.
+    pub species_count: usize,
+    /// Number of observation records in this province.
+    pub observation_count: usize,
+    /// Total recorded individuals across observations in this province.
+    pub total_individuals: i64,
+}
+
+/// Geographic distribution summary for a selected taxonomic group across regions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaxonomicDistribution {
+    /// Selected taxon name (or `"All"` when summarizing the entire dataset).
+    pub taxon_name: String,
+    /// Total distinct species belonging to the selected taxonomic group.
+    pub total_species: usize,
+    /// Number of species in the group that have at least one observation record.
+    pub observed_species_count: usize,
+    /// Per-province distribution summaries, richest provinces first.
+    pub regions: Vec<RegionDistribution>,
+}
+
+/// Mapping between a historical or alternative scientific name and its accepted name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SynonymRecord {
+    /// Historical or alternative scientific name (synonym).
+    pub synonym_name: String,
+    /// Currently accepted scientific name.
+    pub accepted_name: String,
+    /// Optional taxonomic authority or reference note.
+    #[serde(default)]
+    pub source_note: Option<String>,
+}
+
+/// Resolution result connecting a scientific name query with its accepted name and synonyms.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NameResolution {
+    /// Original queried scientific name (trimmed).
+    pub query: String,
+    /// Currently accepted scientific name.
+    pub accepted_name: String,
+    /// `true` when the query matched a synonym, `false` when it matched the accepted name directly.
+    pub matched_as_synonym: bool,
+    /// Known synonyms for the accepted name, sorted alphabetically.
+    pub synonyms: Vec<String>,
+    /// Matching species record from the platform dataset, when available.
+    pub species: Option<Species>,
 }

@@ -11,22 +11,25 @@
 //! documented helpers (tree traversal, endemic filtering, ...) stay reachable;
 //! only the functions above are the stable inter-module contract.
 
+pub mod distribution;
 pub mod diversity;
 pub mod explorer;
 pub mod gap_analysis;
 pub mod ingestion;
+pub mod synonyms;
 pub mod taxonomictree;
 pub mod types;
 
 use std::collections::{HashMap, HashSet};
 
-use kalimantanbio_shared::core::{Species, TaxonomicRank, Taxonomy};
+use kalimantanbio_shared::core::{Observation, Species, TaxonomicRank, Taxonomy};
 
 use crate::ingestion::{parse_species, parse_taxons, validate_hierarchy};
 use crate::taxonomictree::{build_taxonomy_map, get_lineage};
 use crate::types::{
-    BioDataInput, DiversityStats, ExplorationReport, GapReport, PipelineError, RawSpeciesRecord,
-    Taxon, TaxonExploration, TaxonId, TaxonNode, UnderrepresentedTaxon,
+    BioDataInput, DiversityStats, ExplorationReport, GapReport, NameResolution, PipelineError,
+    RawSpeciesRecord, SynonymRecord, Taxon, TaxonExploration, TaxonId, TaxonNode,
+    TaxonomicDistribution, UnderrepresentedTaxon,
 };
 
 /// Build the full taxonomic tree with the species count of every node.
@@ -111,7 +114,12 @@ pub fn find_underrepresented_taxa(
 /// # Returns
 ///
 /// Missing taxa (sorted alphabetically) and the coverage score.
-
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let report = analyze_taxonomic_gap(&our_genera, &reference_genera);
+/// ```
 pub fn analyze_taxonomic_gap(
     our_genera: &HashSet<String>,
     reference_genera: &HashSet<String>,
@@ -136,6 +144,71 @@ pub fn analyze_taxonomic_gap(
 /// ```
 pub fn calculate_diversity(species_subset: &[Species]) -> DiversityStats {
     diversity::calculate_diversity(species_subset)
+}
+
+/// Summarize geographic distribution of a taxonomic group across regions.
+///
+/// # Arguments
+///
+/// * `taxon_name` - Optional taxon name (any rank, case-insensitive); `None` summarizes all species.
+/// * `species` - The species dataset.
+/// * `observations` - Observation records with province and regency information.
+///
+/// # Returns
+///
+/// A [`TaxonomicDistribution`] with per-province species and observation counts.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let summary = summarize_taxonomic_distribution(Some("Hominidae"), &species, &observations);
+/// ```
+pub fn summarize_taxonomic_distribution(
+    taxon_name: Option<&str>,
+    species: &[Species],
+    observations: &[Observation],
+) -> TaxonomicDistribution {
+    distribution::summarize_taxonomic_distribution(taxon_name, species, observations)
+}
+
+/// Resolve a scientific name (synonym or accepted name) to its accepted name and synonyms.
+///
+/// # Arguments
+///
+/// * `query` - The scientific name to look up.
+/// * `species` - The species dataset.
+/// * `synonyms` - Explicit synonym-to-accepted-name mappings.
+///
+/// # Returns
+///
+/// `Some(NameResolution)` when matched, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let resolved = resolve_scientific_name("Simia pygmaeus", &species, &synonyms);
+/// ```
+pub fn resolve_scientific_name(
+    query: &str,
+    species: &[Species],
+    synonyms: &[SynonymRecord],
+) -> Option<NameResolution> {
+    synonyms::resolve_scientific_name(query, species, synonyms)
+}
+
+/// Returns built-in dummy synonym records aligned with the shared fixtures.
+///
+/// # Returns
+///
+/// Sample [`SynonymRecord`] mappings for development and testing.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let synonyms = dummy_synonym_records();
+/// ```
+pub fn dummy_synonym_records() -> Vec<SynonymRecord> {
+    synonyms::dummy_synonym_records()
 }
 
 /// Generate the full taxonomy exploration report.

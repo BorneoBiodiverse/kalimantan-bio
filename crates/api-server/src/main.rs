@@ -68,6 +68,14 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/taxonomy/endemic",
             axum::routing::get(routes::taxonomy::get_endemic),
         )
+        .route(
+            "/api/v1/taxonomy/distribution",
+            axum::routing::get(routes::taxonomy::get_distribution),
+        )
+        .route(
+            "/api/v1/taxonomy/synonyms",
+            axum::routing::get(routes::taxonomy::get_synonyms),
+        )
         // Module 4 — Comparative Species Explorer
         .route(
             "/api/v1/compare",
