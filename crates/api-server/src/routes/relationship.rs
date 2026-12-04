@@ -276,4 +276,89 @@ mod tests {
             .iter()
             .any(|node| node["id"] == 3 && node["is_center"] == true));
     }
+
+    #[tokio::test]
+    async fn kingdom_gate_excludes_plants_from_primate_relationships() {
+        let (status, body) = get(
+            build_router(fixture_state()),
+            "/api/v1/species/1/relationships?min_score=0.0&limit=10",
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        let related = body["data"]["related"]
+            .as_array()
+            .expect("related must be a list");
+
+        // Species 5 is Rafflesia (Plantae); must never relate to Primate 1
+        assert!(!related.iter().any(|item| item["species"]["id"] == 5));
+
+        // Species 3 is Pongo abelii (same genus); must be present with taxonomic_affinity "genus"
+        assert!(related
+            .iter()
+            .any(|item| item["species"]["id"] == 3 && item["taxonomic_affinity"] == "genus"));
+    }
+
+    #[tokio::test]
+    async fn same_kingdom_ecological_peers_surface_without_taxonomic_affinity() {
+        let mut center: Species = serde_json::from_value(serde_json::json!({
+            "id": 10,
+            "scientific_name": "Pinus merkusii",
+            "common_name": "Pinus",
+            "description": "",
+            "species_type": "native",
+            "iucn": "VU",
+            "cites": "-",
+            "p106": "-",
+            "is_verified": true,
+            "image_url": null,
+            "taxonomy": {
+                "kingdom": "Plantae", "kingdom_id": 2,
+                "phylum_division": "Tracheophyta", "phylum_division_id": 10,
+                "class": "Pinopsida", "class_id": 20,
+                "order": "Pinales", "order_id": 30,
+                "family": "Pinaceae", "family_id": 40,
+                "genus": "Pinus", "genus_id": 50
+            },
+            "habitats": ["montane"],
+            "characteristics": ["pohon"],
+            "observation_count": 0,
+            "recorded_individuals_total": 0,
+            "latest_observation_year": null,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap();
+        let mut plant_peer = center.clone();
+        plant_peer.id = 11;
+        plant_peer.scientific_name = "Shorea leprosula".to_string();
+        plant_peer.taxonomy.order = "Malvales".to_string();
+        plant_peer.taxonomy.family = "Dipterocarpaceae".to_string();
+        plant_peer.taxonomy.genus = "Shorea".to_string();
+
+        let mut animal_peer = center.clone();
+        animal_peer.id = 12;
+        animal_peer.scientific_name = "Pongo pygmaeus".to_string();
+        animal_peer.taxonomy.kingdom = "Animalia".to_string();
+        animal_peer.taxonomy.order = "Primates".to_string();
+        animal_peer.taxonomy.family = "Hominidae".to_string();
+        animal_peer.taxonomy.genus = "Pongo".to_string();
+        center.habitats.insert("forest".to_string());
+
+        let state = AppState {
+            species: Arc::new(Ok(vec![center, plant_peer, animal_peer])),
+        };
+
+        let (status, body) = get(
+            build_router(state),
+            "/api/v1/species/10/relationships?min_score=0.0&limit=10",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let related = body["data"]["related"].as_array().expect("related list");
+        assert_eq!(related.len(), 1);
+        assert_eq!(related[0]["species"]["id"], 11);
+        assert!(related[0].get("taxonomic_affinity").is_none());
+    }
 }
