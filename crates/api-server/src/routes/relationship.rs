@@ -1,5 +1,7 @@
 //! Module 2 routes — Species Relationship Explorer.
 
+use std::sync::Arc;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -7,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use species_relationships::types::{AttributeKind, ExplorerError, RelationshipQuery, ScoreWeights};
 
+use super::error;
 use crate::AppState;
 
 /// Query parameters for the relationships endpoint.
@@ -19,18 +22,6 @@ pub struct RelationshipParams {
     /// Optional required evidence basis: `taxonomy`, `habitat`, or
     /// `characteristic`; any other value fails with `400 invalid_basis`.
     pub required_basis: Option<String>,
-}
-
-/// Build a structured JSON error body (`status`, `code`, `message`).
-fn error(status: StatusCode, code: &str, message: impl Into<String>) -> (StatusCode, Json<Value>) {
-    (
-        status,
-        Json(json!({
-            "status": "error",
-            "code": code,
-            "message": message.into(),
-        })),
-    )
 }
 
 /// Map pipeline errors to HTTP status and error codes (planning Modul 2 §8).
@@ -61,6 +52,14 @@ fn map_error(err: ExplorerError) -> (StatusCode, Json<Value>) {
                 "scoring configuration is invalid",
             )
         }
+        ExplorerError::InvalidRevision(message) => {
+            error(StatusCode::BAD_REQUEST, "invalid_revision", message)
+        }
+        ExplorerError::RevisionNotFound(id) => error(
+            StatusCode::NOT_FOUND,
+            "revision_not_found",
+            format!("revision {id} not found"),
+        ),
     }
 }
 
@@ -110,7 +109,8 @@ pub async fn get_relationships(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let required_basis = parse_basis(params.required_basis.as_deref())?;
 
-    let species = state.species.as_ref().as_ref().map_err(|reason| {
+    let snapshot = Arc::clone(&*state.species.read().await);
+    let species = snapshot.as_ref().as_ref().map_err(|reason| {
         eprintln!("[api-server] data source unavailable: {reason}");
         error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -143,7 +143,17 @@ mod tests {
     use std::sync::Arc;
     use tower::ServiceExt;
 
+    use crate::RevisionStore;
+
     /// Snapshot dari fixture bersama (5 spesies, id 1–5).
+    fn test_state(species: Result<Vec<Species>, String>) -> AppState {
+        AppState {
+            species: Arc::new(tokio::sync::RwLock::new(Arc::new(species))),
+            revisions: Arc::new(tokio::sync::RwLock::new(RevisionStore::default())),
+            owner_key: Some("test-owner-key".to_string()),
+        }
+    }
+
     fn fixture_state() -> AppState {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -151,15 +161,11 @@ mod tests {
         );
         let raw = std::fs::read_to_string(path).expect("fixture must exist");
         let species: Vec<Species> = serde_json::from_str(&raw).expect("fixture must parse");
-        AppState {
-            species: Arc::new(Ok(species)),
-        }
+        test_state(Ok(species))
     }
 
     fn unavailable_state() -> AppState {
-        AppState {
-            species: Arc::new(Err("database unreachable".to_string())),
-        }
+        test_state(Err("database unreachable".to_string()))
     }
 
     async fn get(app: axum::Router, uri: &str) -> (StatusCode, Value) {
@@ -346,9 +352,7 @@ mod tests {
         animal_peer.taxonomy.genus = "Pongo".to_string();
         center.habitats.insert("forest".to_string());
 
-        let state = AppState {
-            species: Arc::new(Ok(vec![center, plant_peer, animal_peer])),
-        };
+        let state = test_state(Ok(vec![center, plant_peer, animal_peer]));
 
         let (status, body) = get(
             build_router(state),

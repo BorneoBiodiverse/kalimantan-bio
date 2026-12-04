@@ -26,6 +26,11 @@
 | `GET` | `/api/v1/search` | species-search | `search::search_handler` |
 | `GET` | `/api/v1/search/recommendations` | species-search | `search::recommend_handler` |
 | `GET` | `/api/v1/species/{id}/relationships` | species-relationships | `relationship::relationships_handler` |
+| `POST` | `/api/v1/species/{id}/relationships/revisions` | species-relationships | `revision::submit_revision` |
+| `GET` | `/api/v1/species/{id}/relationships/revisions` | species-relationships | `revision::list_species_revisions` |
+| `GET` | `/api/v1/revisions?status={pending\|approved\|rejected}` | species-relationships | `revision::list_revisions` |
+| `POST` | `/api/v1/revisions/{id}/approve` | species-relationships | `revision::approve_revision` |
+| `POST` | `/api/v1/revisions/{id}/reject` | species-relationships | `revision::reject_revision` |
 | `GET` | `/api/v1/taxonomy/report` | taxonomy | `taxonomy::report_handler` |
 | `GET` | `/api/v1/taxonomy/diversity` | taxonomy | `taxonomy::diversity_handler` |
 | `GET` | `/api/v1/taxonomy/gaps` | taxonomy | `taxonomy::gaps_handler` |
