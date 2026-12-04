@@ -90,10 +90,7 @@ fn parse_status(raw: &str) -> Result<RevisionStatus, (StatusCode, Json<Value>)> 
 }
 
 /// Enforce the shared owner key on moderation routes.
-fn require_owner(
-    state: &AppState,
-    headers: &HeaderMap,
-) -> Result<(), (StatusCode, Json<Value>)> {
+fn require_owner(state: &AppState, headers: &HeaderMap) -> Result<(), (StatusCode, Json<Value>)> {
     let Some(expected) = state.owner_key.as_deref() else {
         return Err(error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -225,6 +222,21 @@ pub async fn submit_revision(
     };
 
     species_relationships::validate_revision(&revision, species).map_err(map_revision_error)?;
+
+    let duplicate_pending = store.revisions.iter().any(|existing| {
+        existing.status == RevisionStatus::Pending
+            && existing.species_id == revision.species_id
+            && existing.field == revision.field
+            && existing.action == revision.action
+            && existing.value == revision.value
+    });
+    if duplicate_pending {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_revision",
+            "an identical pending revision already exists for this species",
+        ));
+    }
 
     let previous_next = store.next_id;
     store.next_id = revision_id.saturating_add(1);
@@ -446,11 +458,11 @@ pub async fn reject_revision(
     State(state): State<AppState>,
     Path(id): Path<u64>,
     headers: HeaderMap,
-    Json(payload): Json<RejectPayload>,
+    payload: Option<Json<RejectPayload>>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     require_owner(&state, &headers)?;
     let note = payload
-        .note
+        .and_then(|Json(body)| body.note)
         .map(|note| note.trim().to_string())
         .filter(|note| !note.is_empty());
 
@@ -535,7 +547,9 @@ mod tests {
 
     /// Serialize tests that touch `REVISIONS_LOG` and return a clean temp path.
     fn log_guard() -> (MutexGuard<'static, ()>, PathBuf) {
-        let guard = LOG_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let guard = LOG_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let path = std::env::temp_dir().join(format!(
             "kalimantanbio-revisions-{}.json",
             std::process::id()
@@ -648,8 +662,13 @@ mod tests {
         let mut payload = proposal("habitats", "add", "mangrove");
         payload["reason"] = json!("short");
 
-        let (status, body) =
-            post_json(&app, "/api/v1/species/1/relationships/revisions", &payload, None).await;
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/species/1/relationships/revisions",
+            &payload,
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "invalid_revision");
     }
@@ -697,7 +716,8 @@ mod tests {
         let (_guard, log) = log_guard();
         let app = build_router(test_state(Ok(fixture_species())));
 
-        let (status, before) = get(&app, "/api/v1/species/1/relationships?min_score=0&limit=10").await;
+        let (status, before) =
+            get(&app, "/api/v1/species/1/relationships?min_score=0&limit=10").await;
         assert_eq!(status, StatusCode::OK);
         assert!(!serde_json::to_string(&before["data"]["related"])
             .unwrap()
@@ -725,7 +745,8 @@ mod tests {
             assert_eq!(approved["data"]["revision"]["status"], "approved");
         }
 
-        let (status, after) = get(&app, "/api/v1/species/1/relationships?min_score=0&limit=10").await;
+        let (status, after) =
+            get(&app, "/api/v1/species/1/relationships?min_score=0&limit=10").await;
         assert_eq!(status, StatusCode::OK);
         let related = after["data"]["related"].as_array().expect("related");
         // Species 3 shares the Pongo genus, so it stays related; the shared
@@ -924,5 +945,61 @@ mod tests {
 
         assert!(folded[0].habitats.contains("mangrove"));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn submit_rejects_duplicate_pending_revision() {
+        let (_guard, log) = log_guard();
+        let app = build_router(test_state(Ok(fixture_species())));
+
+        let (status, _) = post_json(
+            &app,
+            "/api/v1/species/1/relationships/revisions",
+            &proposal("habitats", "add", "mangrove"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, body) = post_json(
+            &app,
+            "/api/v1/species/1/relationships/revisions",
+            &proposal("habitats", "add", "  MANGROVE "),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "invalid_revision");
+
+        let _ = std::fs::remove_file(log);
+    }
+
+    #[tokio::test]
+    async fn reject_accepts_empty_body() {
+        let (_guard, log) = log_guard();
+        let app = build_router(test_state(Ok(fixture_species())));
+
+        let (_, submitted) = post_json(
+            &app,
+            "/api/v1/species/1/relationships/revisions",
+            &proposal("habitats", "add", "mangrove"),
+            None,
+        )
+        .await;
+        let id = revision_id(&submitted);
+
+        let (status, rejected) = send(
+            &app,
+            Request::post(format!("/api/v1/revisions/{id}/reject"))
+                .header("x-owner-key", OWNER_KEY)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(rejected["data"]["revision"]["status"], "rejected");
+        assert!(rejected["data"]["revision"]["review_note"].is_null());
+
+        let _ = std::fs::remove_file(log);
     }
 }

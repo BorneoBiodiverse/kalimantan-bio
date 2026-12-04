@@ -1586,7 +1586,7 @@ Protokol Git (sesuai AGENTS.md — tanpa operasi git otonom):
    `feat(api-server): revision store, routes, and log persistence`, dan
    `test(api-server): revision route integration tests`.
 4. Branch Django: `feat/module2-crowd-sourced-relationship-revision`,
-   menargetkan `master`; commit `feat(repository): revision client`,
+   menargetkan `production`; commit `feat(repository): revision client`,
    `feat(repository): proposal form and species-page panel`,
    `feat(repository): owner review queue`, dan
    `test(repository): revision client and view tests`.

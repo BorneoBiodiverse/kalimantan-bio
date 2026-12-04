@@ -58,8 +58,7 @@ pub(crate) fn now_epoch() -> u64 {
 
 /// Path of the revisions log (`REVISIONS_LOG`, cwd-relative default).
 fn revisions_log_path() -> String {
-    std::env::var("REVISIONS_LOG")
-        .unwrap_or_else(|_| "relationship_revisions.json".to_string())
+    std::env::var("REVISIONS_LOG").unwrap_or_else(|_| "relationship_revisions.json".to_string())
 }
 
 /// Read the revisions log; a missing file yields an empty store.
@@ -94,7 +93,7 @@ pub(crate) fn persist_revisions(store: &RevisionStore) -> Result<(), String> {
 /// # Returns
 ///
 /// `Ok(snapshot)` or `Err(reason)` describing why the source is unavailable.
-async fn load_species() -> Result<Vec<Species>, String> {
+async fn load_species(revisions: &[RelationshipRevision]) -> Result<Vec<Species>, String> {
     // ponytail: no timeout/retry config yet; also `create_pool` /
     // `fetch_all_species` in shared are still `todo!()` — the DATABASE_URL
     // path panics until shared lands the db fns. Fixture path (no env var)
@@ -117,11 +116,9 @@ async fn load_species() -> Result<Vec<Species>, String> {
     };
 
     // Community corrections are re-applied on every startup so the in-memory
-    // snapshot matches the approved history. A corrupt log fails loudly.
-    let store = load_revisions()?;
+    // snapshot matches the approved history loaded once by main().
     Ok(species_relationships::apply_approved_revisions(
-        &base,
-        &store.revisions,
+        &base, revisions,
     ))
 }
 
@@ -241,7 +238,7 @@ pub async fn main() {
         eprintln!("[api-server] refusing to start: {reason}");
         std::process::exit(1);
     });
-    let species = match load_species().await {
+    let species = match load_species(&store.revisions).await {
         Ok(species) => {
             println!("species snapshot loaded: {} records", species.len());
             species

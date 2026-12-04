@@ -352,9 +352,7 @@ mod tests {
         animal_peer.taxonomy.genus = "Pongo".to_string();
         center.habitats.insert("forest".to_string());
 
-        let state = AppState {
-            species: Arc::new(Ok(vec![center, plant_peer, animal_peer])),
-        };
+        let state = test_state(Ok(vec![center, plant_peer, animal_peer]));
 
         let (status, body) = get(
             build_router(state),

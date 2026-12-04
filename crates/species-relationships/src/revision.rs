@@ -66,8 +66,15 @@ pub fn validate_revision(
         )));
     }
     if let Some(url) = revision.citation_url.as_deref() {
-        let shaped = url.starts_with("http://") || url.starts_with("https://");
-        if !shaped || url.chars().count() > CITATION_MAX_CHARS {
+        let rest = url
+            .strip_prefix("http://")
+            .or_else(|| url.strip_prefix("https://"));
+        let has_host = rest.is_some_and(|tail| {
+            let host = tail.split(['/', '?', '#']).next().unwrap_or("");
+            !host.is_empty()
+        });
+        let has_whitespace = url.chars().any(char::is_whitespace);
+        if !has_host || has_whitespace || url.chars().count() > CITATION_MAX_CHARS {
             return Err(ExplorerError::InvalidRevision(format!(
                 "citation_url must be an http(s) URL of at most {CITATION_MAX_CHARS} characters"
             )));
@@ -102,6 +109,12 @@ pub fn apply_revision(
     if !input.iter().any(|s| s.id == revision.species_id) {
         return Err(ExplorerError::SpeciesNotFound(revision.species_id));
     }
+    let normalized = normalize_text(&revision.value);
+    if normalized.is_empty() {
+        return Err(ExplorerError::InvalidRevision(
+            "value is empty after normalization".to_string(),
+        ));
+    }
     let mut output = input.to_vec();
     for species in output.iter_mut() {
         if species.id != revision.species_id {
@@ -109,16 +122,16 @@ pub fn apply_revision(
         }
         match (revision.field, revision.action) {
             (RevisionField::Habitat, RevisionAction::Add) => {
-                species.habitats.insert(revision.value.clone());
+                species.habitats.insert(normalized.clone());
             }
             (RevisionField::Habitat, RevisionAction::Remove) => {
-                species.habitats.remove(&revision.value);
+                species.habitats.remove(&normalized);
             }
             (RevisionField::Characteristic, RevisionAction::Add) => {
-                species.characteristics.insert(revision.value.clone());
+                species.characteristics.insert(normalized.clone());
             }
             (RevisionField::Characteristic, RevisionAction::Remove) => {
-                species.characteristics.remove(&revision.value);
+                species.characteristics.remove(&normalized);
             }
         }
     }
@@ -342,8 +355,7 @@ mod tests {
         pending.status = RevisionStatus::Pending;
 
         let input = snapshot();
-        let output =
-            apply_approved_revisions(&input, &[remove.clone(), pending, add.clone()]);
+        let output = apply_approved_revisions(&input, &[remove.clone(), pending, add.clone()]);
 
         // id 10 adds, id 20 removes → final state has no mangrove.
         assert!(!output[0].habitats.contains("mangrove"));
@@ -363,5 +375,35 @@ mod tests {
             apply_approved_revisions(&snapshot(), &[proposal]),
             snapshot()
         );
+    }
+
+    #[test]
+    fn validate_rejects_empty_host_citation() {
+        let mut proposal = revision(1, RevisionField::Habitat, RevisionAction::Add);
+        proposal.citation_url = Some("https://".to_string());
+        assert!(matches!(
+            validate_revision(&proposal, &snapshot()),
+            Err(ExplorerError::InvalidRevision(_))
+        ));
+
+        proposal.citation_url = Some("https://example.com/with space".to_string());
+        assert!(matches!(
+            validate_revision(&proposal, &snapshot()),
+            Err(ExplorerError::InvalidRevision(_))
+        ));
+    }
+
+    #[test]
+    fn apply_revision_normalizes_value() {
+        let mut proposal = revision(1, RevisionField::Habitat, RevisionAction::Add);
+        proposal.value = "  Peat   Swamp ".to_string();
+
+        let added = apply_revision(&snapshot(), &proposal).unwrap();
+        assert!(added[0].habitats.contains("peat swamp"));
+
+        proposal.action = RevisionAction::Remove;
+        proposal.value = "PEAT SWAMP".to_string();
+        let removed = apply_revision(&added, &proposal).unwrap();
+        assert!(!removed[0].habitats.contains("peat swamp"));
     }
 }
