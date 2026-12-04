@@ -57,9 +57,9 @@ crates/species-relationships/
 | `RelationshipQuery` | `struct` | `types.rs` | `species_id: u64`, `min_score: f64`, `limit: usize`, `required_basis: Option<AttributeKind>` |
 | `AttributeEvidence` | `struct` | `types.rs` | `attribute: AttributeKind`, `similarity: Option<f64>`, `shared_values: Vec<String>` |
 | `RelationshipScore` | `struct` | `types.rs` | `total: f64`, `coverage: f64`, `evidence: Vec<AttributeEvidence>` |
-| `RelatedSpecies` | `struct` | `types.rs` | `species: Species`, `score: RelationshipScore`, `explanations: Vec<String>` |
+| `RelatedSpecies` | `struct` | `types.rs` | `species: Species`, `score: RelationshipScore`, `explanations: Vec<String>`, `taxonomic_affinity: Option<String>` |
 | `NetworkNode` | `struct` | `types.rs` | `id: u64`, `label: String`, `is_center: bool` |
-| `NetworkEdge` | `struct` | `types.rs` | `source: u64`, `target: u64`, `score: RelationshipScore`, `explanations: Vec<String>` |
+| `NetworkEdge` | `struct` | `types.rs` | `source: u64`, `target: u64`, `score: RelationshipScore`, `explanations: Vec<String>`, `taxonomic_affinity: Option<String>` |
 | `SpeciesNetwork` | `struct` | `types.rs` | `nodes: Vec<NetworkNode>`, `edges: Vec<NetworkEdge>` |
 | `ExplorerResult` | `struct` | `types.rs` | `center_id: u64`, `related: Vec<RelatedSpecies>`, `network: SpeciesNetwork`, `weights: ScoreWeights`, `scoring_version: String` |
 | `ExplorerError` | `enum` | `error.rs` | `InvalidQuery`, `InvalidWeights`, `InvalidDataset`, `SpeciesNotFound`, `InvalidRevision`, `RevisionNotFound` |

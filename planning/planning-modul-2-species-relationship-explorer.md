@@ -459,10 +459,11 @@ Menghasilkan rekomendasi spesies terkait beserta alasan yang bisa ditelusuri kem
 
 Urutan aturan `rank_related`:
 
-1. Simpan kandidat dengan `total > 0` dan `total >= min_score`.
-2. Jika `required_basis` terisi, simpan hanya kandidat dengan similarity `Some(value)` dan `value > 0` pada dimensi tersebut.
-3. Urutkan berdasarkan skor total menurun, lalu ID spesies secara leksikografis menaik untuk skor yang sama.
-4. Ambil maksimal `limit` kandidat setelah seluruh filter diterapkan.
+1. Isolasi kingdom terjadi pada `score_candidates`: kandidat hanya dibandingkan bila `kingdom` sama (atau bila salah satu `kingdom` kosong).
+2. Simpan kandidat dengan `total > 0` dan `total >= min_score`.
+3. Jika `required_basis` terisi, simpan hanya kandidat dengan similarity `Some(value)` dan `value > 0` pada dimensi tersebut.
+4. Untuk kueri umum atau `required_basis=taxonomy`, urutkan berdasarkan tier `taxonomic_affinity` (`genus` -> `family` -> `order` -> lainnya), kemudian skor total menurun, lalu ID spesies secara numerik menaik. Untuk `required_basis=habitat` atau `characteristic`, urutkan langsung berdasarkan skor total menurun lalu ID spesies menaik.
+5. Ambil maksimal `limit` kandidat setelah seluruh filter diterapkan.
 
 Contoh penjelasan: “Memiliki genus yang sama: genus-a. Kontribusi taksonomi 0,50.” dan “Data habitat belum tersedia pada salah satu atau kedua spesies; dimensi habitat tidak menambah skor.” Penjelasan dibuat deterministik dari bukti terstruktur; tidak membutuhkan model generatif.
 
