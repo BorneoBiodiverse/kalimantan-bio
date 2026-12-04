@@ -10,11 +10,11 @@
 //!
 //! > **Status: interface scaffold.** Bodies are stubs pending implementation.
 
-pub mod types;
-pub mod parser;
 pub(crate) mod filter;
+pub mod parser;
 pub(crate) mod recommendation;
 pub(crate) mod scoring;
+pub mod types;
 
 pub use parser::parse_query;
 pub use types::QueryFilters;

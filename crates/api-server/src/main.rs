@@ -157,7 +157,6 @@ pub fn build_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-
 /// Application entry point.
 #[tokio::main]
 pub async fn main() {
@@ -177,9 +176,7 @@ pub async fn main() {
 
     let state = AppState {
         species,
-        observations: Arc::new(Err(
-            "observation data source is not configured".to_string(),
-        )),
+        observations: Arc::new(Err("observation data source is not configured".to_string())),
         synonyms: Arc::new(taxonomy::dummy_synonym_records()),
     };
 
@@ -192,7 +189,5 @@ pub async fn main() {
 
     println!("Axum API server listening on {addr}");
 
-    axum::serve(listener, app)
-        .await
-        .expect("server error");
+    axum::serve(listener, app).await.expect("server error");
 }

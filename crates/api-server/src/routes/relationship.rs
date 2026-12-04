@@ -153,9 +153,7 @@ mod tests {
         let species: Vec<Species> = serde_json::from_str(&raw).expect("fixture must parse");
         AppState {
             species: Arc::new(Ok(species)),
-            observations: Arc::new(Err(
-                "observation data source is not configured".to_string(),
-            )),
+            observations: Arc::new(Err("observation data source is not configured".to_string())),
             synonyms: Arc::new(taxonomy::dummy_synonym_records()),
         }
     }

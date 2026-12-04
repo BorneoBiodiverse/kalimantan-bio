@@ -415,11 +415,11 @@ mod tests {
         }
     }
 
-// 1. TAXONOMY REPORT GENERATION TESTS
-// Tujuan:
-// Menguji pembuatan laporan taksonomi, termasuk genus dan famili
-// endemik, peringkat kekayaan spesies, cakupan genus referensi,
-// serta penanganan data taksonomi yang tidak valid.
+    // 1. TAXONOMY REPORT GENERATION TESTS
+    // Tujuan:
+    // Menguji pembuatan laporan taksonomi, termasuk genus dan famili
+    // endemik, peringkat kekayaan spesies, cakupan genus referensi,
+    // serta penanganan data taksonomi yang tidak valid.
 
     #[test]
     fn test_generate_taxonomy_report_end_to_end() {
@@ -538,10 +538,10 @@ mod tests {
         ));
     }
 
-// 2. TAXONOMIC LINEAGE TESTS
-// Tujuan:
-// Menguji pengambilan jalur hierarki taksonomi dari suatu takson
-// hingga ke tingkatan induknya.
+    // 2. TAXONOMIC LINEAGE TESTS
+    // Tujuan:
+    // Menguji pengambilan jalur hierarki taksonomi dari suatu takson
+    // hingga ke tingkatan induknya.
 
     #[test]
     fn test_get_lineage_with_dummy_data() {
@@ -557,10 +557,10 @@ mod tests {
         assert_eq!(lineage, vec!["Shorea", "Dipterocarpaceae", "Plantae"]);
     }
 
-// 3. MISSING TAXA DETECTION TESTS
-// Tujuan:
-// Menguji identifikasi genus yang terdapat dalam data referensi
-// tetapi belum tersedia dalam data taksonomi.
+    // 3. MISSING TAXA DETECTION TESTS
+    // Tujuan:
+    // Menguji identifikasi genus yang terdapat dalam data referensi
+    // tetapi belum tersedia dalam data taksonomi.
 
     #[test]
     fn test_find_missing_taxa_with_dummy_data() {
@@ -572,10 +572,10 @@ mod tests {
         assert_eq!(missing, vec!["Hopea".to_string(), "Vatica".to_string()]);
     }
 
-// 4. DIVERSITY CALCULATION TESTS
-// Tujuan:
-// Menguji perhitungan jumlah spesies, genus, famili, dan
-// spesies endemik berdasarkan data spesies.
+    // 4. DIVERSITY CALCULATION TESTS
+    // Tujuan:
+    // Menguji perhitungan jumlah spesies, genus, famili, dan
+    // spesies endemik berdasarkan data spesies.
 
     #[test]
     fn test_calculate_diversity_with_dummy_data() {
@@ -611,10 +611,10 @@ mod tests {
         (taxons, species)
     }
 
-// 5. TAXONOMY TREE CONSTRUCTION TESTS
-// Tujuan:
-// Menguji pembentukan pohon hierarki taksonomi serta
-// perhitungan jumlah spesies pada setiap tingkatan takson.
+    // 5. TAXONOMY TREE CONSTRUCTION TESTS
+    // Tujuan:
+    // Menguji pembentukan pohon hierarki taksonomi serta
+    // perhitungan jumlah spesies pada setiap tingkatan takson.
 
     #[test]
     fn test_build_taxonomy_tree_nests_taxa_with_species_counts() {
@@ -641,10 +641,10 @@ mod tests {
         assert_eq!(genera, vec![("Hopea", 1), ("Shorea", 2)]);
     }
 
-// 6. TAXON EXPLORATION TESTS
-// Tujuan:
-// Menguji penelusuran informasi takson, termasuk lineage,
-// takson turunan, spesies, dan informasi keanekaragaman.
+    // 6. TAXON EXPLORATION TESTS
+    // Tujuan:
+    // Menguji penelusuran informasi takson, termasuk lineage,
+    // takson turunan, spesies, dan informasi keanekaragaman.
 
     #[test]
     fn test_explore_taxon_family_lists_lineage_children_and_species() {
@@ -673,10 +673,10 @@ mod tests {
         assert!(explore_taxon(&TaxonId(999), &taxons, &species).is_none());
     }
 
-// 7. UNDERREPRESENTED TAXA DETECTION TESTS
-// Tujuan:
-// Menguji identifikasi famili dan genus yang memiliki jumlah
-// spesies di bawah ambang batas tertentu.
+    // 7. UNDERREPRESENTED TAXA DETECTION TESTS
+    // Tujuan:
+    // Menguji identifikasi famili dan genus yang memiliki jumlah
+    // spesies di bawah ambang batas tertentu.
 
     #[test]
     fn test_find_underrepresented_taxa_lists_sparse_families_and_genera() {

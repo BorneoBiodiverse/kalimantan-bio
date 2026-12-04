@@ -83,7 +83,10 @@ pub fn summarize_taxonomic_distribution(
     let mut regions: Vec<RegionDistribution> = by_province
         .into_iter()
         .map(
-            |(province_name, (species_ids, kabupaten_set, observation_count, total_individuals))| {
+            |(
+                province_name,
+                (species_ids, kabupaten_set, observation_count, total_individuals),
+            )| {
                 RegionDistribution {
                     province_name,
                     kabupaten_names: kabupaten_set.into_iter().collect(),

@@ -24,14 +24,12 @@ use std::hash::Hash;
 /// ```rust,ignore
 /// let counts = count_by_key(&species, |s| s.taxonomy.family.clone());
 /// ```
-
 pub fn count_by_key<T, K: Hash + Eq>(items: &[T], key_fn: impl Fn(&T) -> K) -> HashMap<K, usize> {
     items.iter().fold(HashMap::new(), |mut acc, item| {
         *acc.entry(key_fn(item)).or_insert(0) += 1;
         acc
     })
 }
-
 /// Get a frequency distribution sorted by count (descending).
 ///
 /// # Arguments
@@ -59,7 +57,7 @@ pub fn frequency_distribution<T, K: Hash + Eq + Clone>(
 ) -> Vec<(K, usize)> {
     let counts = count_by_key(items, key_fn);
     let mut dist: Vec<(K, usize)> = counts.into_iter().collect();
-    dist.sort_by(|a, b| b.1.cmp(&a.1));
+    dist.sort_by_key(|a| std::cmp::Reverse(a.1));
     dist
 }
 

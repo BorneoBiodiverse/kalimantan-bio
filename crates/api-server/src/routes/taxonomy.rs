@@ -840,8 +840,8 @@ pub async fn get_synonyms(
         ));
     }
     let species = snapshot(&state)?;
-    let resolved = resolve_scientific_name(&params.name, species, &state.synonyms).ok_or_else(
-        || {
+    let resolved =
+        resolve_scientific_name(&params.name, species, &state.synonyms).ok_or_else(|| {
             error(
                 StatusCode::NOT_FOUND,
                 "name_not_found",
@@ -850,8 +850,7 @@ pub async fn get_synonyms(
                     params.name.trim()
                 ),
             )
-        },
-    )?;
+        })?;
     Ok(Json(json!({
         "status": "success",
         "data": resolved,
@@ -879,7 +878,8 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/observations.json"
         );
-        let raw_species = std::fs::read_to_string(species_path).expect("species fixture must exist");
+        let raw_species =
+            std::fs::read_to_string(species_path).expect("species fixture must exist");
         let raw_obs = std::fs::read_to_string(obs_path).expect("observations fixture must exist");
         let species: Vec<Species> =
             serde_json::from_str(&raw_species).expect("species fixture must parse");
@@ -1168,7 +1168,10 @@ mod tests {
         let (status, fam) = get("/api/v1/taxonomy/distribution?taxon=Hominidae").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(fam["data"]["total_species"], 2);
-        assert_eq!(fam["data"]["regions"][0]["province_name"], "Kalimantan Tengah");
+        assert_eq!(
+            fam["data"]["regions"][0]["province_name"],
+            "Kalimantan Tengah"
+        );
         assert_eq!(fam["data"]["regions"][0]["observation_count"], 4);
 
         let (status, body) = get("/api/v1/taxonomy/distribution?taxon=%20").await;

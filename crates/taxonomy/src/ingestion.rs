@@ -331,10 +331,10 @@ mod tests {
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 
-// 2. SPECIES PARSING TESTS
-// Tujuan:
-// Menguji proses parsing data spesies, termasuk validasi
-// nama ilmiah, ID duplikat, dan species_type.
+    // 2. SPECIES PARSING TESTS
+    // Tujuan:
+    // Menguji proses parsing data spesies, termasuk validasi
+    // nama ilmiah, ID duplikat, dan species_type.
 
     #[test]
     fn test_parse_species_valid() {

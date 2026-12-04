@@ -656,10 +656,7 @@ mod tests {
 
         assert_eq!(
             candidates,
-            vec![
-                "class:mammalia iucn:cr".to_string(),
-                "iucn:cr".to_string()
-            ]
+            vec!["class:mammalia iucn:cr".to_string(), "iucn:cr".to_string()]
         );
     }
 
@@ -670,9 +667,7 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(
-            generate_candidate_queries(&filters, &["family:hominidae".to_string()]).is_empty()
-        );
+        assert!(generate_candidate_queries(&filters, &["family:hominidae".to_string()]).is_empty());
     }
 
     #[test]

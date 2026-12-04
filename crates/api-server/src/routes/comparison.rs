@@ -97,21 +97,18 @@ mod tests {
 
     /// Snapshot dari fixture bersama (5 spesies, id 1–5).
     fn fixture_state() -> AppState {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../shared/fixtures/species.json"
-    );
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shared/fixtures/species.json"
+        );
 
-    let raw = std::fs::read_to_string(path).expect("fixture must exist");
-    let species: Vec<Species> =
-        serde_json::from_str(&raw).expect("fixture must parse");
+        let raw = std::fs::read_to_string(path).expect("fixture must exist");
+        let species: Vec<Species> = serde_json::from_str(&raw).expect("fixture must parse");
 
-    AppState {
-        species: Arc::new(Ok(species)),
-        observations: Arc::new(Err(
-            "observation data source is not configured".to_string(),
-        )),
-        synonyms: Arc::new(taxonomy::dummy_synonym_records()),
+        AppState {
+            species: Arc::new(Ok(species)),
+            observations: Arc::new(Err("observation data source is not configured".to_string())),
+            synonyms: Arc::new(taxonomy::dummy_synonym_records()),
         }
     }
 

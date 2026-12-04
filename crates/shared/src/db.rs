@@ -35,17 +35,13 @@ pub async fn create_pool(database_url: &str) -> Result<Pool<Postgres>, sqlx::Err
 /// Convert a PostgreSQL BIGINT into a non-negative u64.
 fn to_u64(value: i64, field: &str) -> Result<u64, sqlx::Error> {
     u64::try_from(value)
-        .map_err(|_| sqlx::Error::Protocol(
-            format!("Invalid negative value for {field}: {value}")
-        ))
+        .map_err(|_| sqlx::Error::Protocol(format!("Invalid negative value for {field}: {value}")))
 }
 
 /// Convert a PostgreSQL BIGINT into a non-negative u32.
 fn to_u32(value: i64, field: &str) -> Result<u32, sqlx::Error> {
     u32::try_from(value)
-        .map_err(|_| sqlx::Error::Protocol(
-            format!("Value out of range for {field}: {value}")
-        ))
+        .map_err(|_| sqlx::Error::Protocol(format!("Value out of range for {field}: {value}")))
 }
 
 /// Fetch all species from the database.
@@ -154,10 +150,7 @@ pub async fn fetch_all_species(pool: &Pool<Postgres>) -> Result<Vec<Species>, sq
             kingdom_id: to_u64(row.try_get("kingdom_id")?, "kingdom.id")?,
 
             phylum_division: row.try_get("phylum_division_name")?,
-            phylum_division_id: to_u64(
-                row.try_get("phylum_division_id")?,
-                "phylum_division.id",
-            )?,
+            phylum_division_id: to_u64(row.try_get("phylum_division_id")?, "phylum_division.id")?,
 
             class: row.try_get("class_name")?,
             class_id: to_u64(row.try_get("class_id")?, "class.id")?,
@@ -172,16 +165,12 @@ pub async fn fetch_all_species(pool: &Pool<Postgres>) -> Result<Vec<Species>, sq
             genus_id: to_u64(row.try_get("genus_id")?, "genus.id")?,
         };
 
-        let latest_year: Option<i32> =
-            row.try_get("latest_observation_year")?;
+        let latest_year: Option<i32> = row.try_get("latest_observation_year")?;
 
         let latest_observation_year = latest_year
             .map(|year| {
-                u32::try_from(year).map_err(|_| {
-                    sqlx::Error::Protocol(
-                        format!("Invalid observation year: {year}")
-                    )
-                })
+                u32::try_from(year)
+                    .map_err(|_| sqlx::Error::Protocol(format!("Invalid observation year: {year}")))
             })
             .transpose()?;
 
@@ -199,10 +188,7 @@ pub async fn fetch_all_species(pool: &Pool<Postgres>) -> Result<Vec<Species>, sq
             taxonomy,
             habitats: HashSet::new(),
             characteristics: HashSet::new(),
-            observation_count: to_u32(
-                row.try_get("observation_count")?,
-                "observation_count",
-            )?,
+            observation_count: to_u32(row.try_get("observation_count")?, "observation_count")?,
             recorded_individuals_total: to_u32(
                 row.try_get("recorded_individuals_total")?,
                 "recorded_individuals_total",
@@ -243,11 +229,8 @@ pub async fn fetch_species_by_id(
     pool: &Pool<Postgres>,
     id: u64,
 ) -> Result<Option<Species>, sqlx::Error> {
-    let id = i64::try_from(id).map_err(|_| {
-        sqlx::Error::Protocol(
-            format!("Invalid species ID: {id}")
-        )
-    })?;
+    let id = i64::try_from(id)
+        .map_err(|_| sqlx::Error::Protocol(format!("Invalid species ID: {id}")))?;
 
     let row = sqlx::query(
         r#"
@@ -326,16 +309,12 @@ pub async fn fetch_species_by_id(
         return Ok(None);
     };
 
-    let latest_year: Option<i32> =
-        row.try_get("latest_observation_year")?;
+    let latest_year: Option<i32> = row.try_get("latest_observation_year")?;
 
     let latest_observation_year = latest_year
         .map(|year| {
-            u32::try_from(year).map_err(|_| {
-                sqlx::Error::Protocol(
-                    format!("Invalid observation year: {year}")
-                )
-            })
+            u32::try_from(year)
+                .map_err(|_| sqlx::Error::Protocol(format!("Invalid observation year: {year}")))
         })
         .transpose()?;
 
@@ -344,10 +323,7 @@ pub async fn fetch_species_by_id(
         kingdom_id: to_u64(row.try_get("kingdom_id")?, "kingdom.id")?,
 
         phylum_division: row.try_get("phylum_division_name")?,
-        phylum_division_id: to_u64(
-            row.try_get("phylum_division_id")?,
-            "phylum_division.id",
-        )?,
+        phylum_division_id: to_u64(row.try_get("phylum_division_id")?, "phylum_division.id")?,
 
         class: row.try_get("class_name")?,
         class_id: to_u64(row.try_get("class_id")?, "class.id")?,
@@ -376,10 +352,7 @@ pub async fn fetch_species_by_id(
         taxonomy,
         habitats: HashSet::new(),
         characteristics: HashSet::new(),
-        observation_count: to_u32(
-            row.try_get("observation_count")?,
-            "observation_count",
-        )?,
+        observation_count: to_u32(row.try_get("observation_count")?, "observation_count")?,
         recorded_individuals_total: to_u32(
             row.try_get("recorded_individuals_total")?,
             "recorded_individuals_total",
@@ -418,11 +391,8 @@ pub async fn fetch_observations_for_species(
     pool: &Pool<Postgres>,
     species_id: u64,
 ) -> Result<Vec<Observation>, sqlx::Error> {
-    let species_id = i64::try_from(species_id).map_err(|_| {
-        sqlx::Error::Protocol(
-            format!("Invalid species_id: {species_id}")
-        )
-    })?;
+    let species_id = i64::try_from(species_id)
+        .map_err(|_| sqlx::Error::Protocol(format!("Invalid species_id: {species_id}")))?;
 
     let rows = sqlx::query(
         r#"
@@ -445,7 +415,7 @@ pub async fn fetch_observations_for_species(
             ON k.provinsi_id = p.id
         WHERE o.species_id = $1
         ORDER BY o.date DESC, o.id DESC
-        "#
+        "#,
     )
     .bind(species_id)
     .fetch_all(pool)
@@ -456,20 +426,14 @@ pub async fn fetch_observations_for_species(
     for row in rows {
         observations.push(Observation {
             id: to_u64(row.try_get("id")?, "observation.id")?,
-            species_id: to_u64(
-                row.try_get("species_id")?,
-                "observation.species_id",
-            )?,
+            species_id: to_u64(row.try_get("species_id")?, "observation.species_id")?,
             latitude: row.try_get("latitude")?,
             longitude: row.try_get("longitude")?,
             date: row.try_get("observation_date")?,
             count: row.try_get("count")?,
             is_verified: row.try_get("is_verified")?,
             source_method: row.try_get("source_method")?,
-            kabupaten_id: to_u64(
-                row.try_get("kabupaten_id")?,
-                "observation.kabupaten_id",
-            )?,
+            kabupaten_id: to_u64(row.try_get("kabupaten_id")?, "observation.kabupaten_id")?,
             kabupaten_name: row.try_get("kabupaten_name")?,
             province_name: row.try_get("province_name")?,
         });

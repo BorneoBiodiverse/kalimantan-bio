@@ -103,7 +103,10 @@ fn test_filter_by_cites_and_protection() {
 fn test_filter_by_verification_flag() {
     let all_species = load_species_fixtures();
 
-    assert_eq!(species_search::search("terverifikasi", &all_species).len(), 5);
+    assert_eq!(
+        species_search::search("terverifikasi", &all_species).len(),
+        5
+    );
     assert!(species_search::search("verified:false", &all_species).is_empty());
 }
 
