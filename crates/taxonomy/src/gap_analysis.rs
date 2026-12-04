@@ -8,13 +8,13 @@
 //! - Document: `Planning_Modul_3_Taxonomy.md` §7 (Tahap 4 — Coverage & Gap Analysis)
 //! - PIC: Anggota 4 — Analisis coverage dan gap (wisnu - 11241063)
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kalimantanbio_shared::collections::set_difference;
-use kalimantanbio_shared::core::TaxonomicRank;
-use kalimantanbio_shared::stats::calculate_coverage_percentage;
+use kalimantanbio_shared::core::{Species, TaxonomicRank};
+use kalimantanbio_shared::stats::{calculate_coverage_percentage, count_by_key};
 
-use crate::types::{GapReport, Taxon};
+use crate::types::{GapReport, Taxon, TaxonId, UnderrepresentedTaxon};
 
 /// Extracts all unique genus names from a collection of [`Taxon`] nodes.
 ///
@@ -157,9 +157,15 @@ pub fn generate_gap_report(missing: &[String], score: f64) -> GapReport {
 
 /// Analyzes taxonomic gaps by comparing platform dataset genera against an external reference checklist.
 ///
+/// Genus names are compared after trimming whitespace and ignoring letter case, so
+/// `"shorea"`, `" Shorea "` and `"Shorea"` are the same genus. Blank names are ignored on
+/// both sides. Missing taxa keep the (trimmed) spelling of the reference checklist; when
+/// the checklist repeats a genus with different letter case, it counts once and the
+/// alphabetically first spelling is kept.
+///
 /// Composes set difference operations and coverage calculations:
-/// 1. Sanitizes the reference genera (trims whitespace, removes empty entries).
-/// 2. Finds missing taxa via [`find_missing_taxa`].
+/// 1. Normalizes both sets (trim + lowercase).
+/// 2. Finds missing taxa via [`find_missing_taxa`] on the normalized sets.
 /// 3. Calculates the number of reference taxa covered: `reference_count - missing_count`.
 /// 4. Computes the coverage score via [`calculate_coverage_score`].
 /// 5. Assembles the final [`GapReport`] via [`generate_gap_report`].
@@ -179,7 +185,7 @@ pub fn generate_gap_report(missing: &[String], score: f64) -> GapReport {
 /// use std::collections::HashSet;
 /// use taxonomy::gap_analysis::analyze_taxonomic_gap;
 ///
-/// let our_genera: HashSet<String> = ["Shorea", "Hopea"].into_iter().map(String::from).collect();
+/// let our_genera: HashSet<String> = ["shorea", "Hopea"].into_iter().map(String::from).collect();
 /// let ref_genera: HashSet<String> = ["Shorea", "Hopea", "Vatica"].into_iter().map(String::from).collect();
 ///
 /// let report = analyze_taxonomic_gap(&our_genera, &ref_genera);
@@ -190,17 +196,43 @@ pub fn analyze_taxonomic_gap(
     our_genera: &HashSet<String>,
     reference_genera: &HashSet<String>,
 ) -> GapReport {
-    let reference: HashSet<String> = reference_genera
+    // Ejaan dari referensi, satu entri per kunci ternormalisasi. Diurutkan dulu agar
+    // pilihan ejaan tetap deterministik bila checklist mengulang genus dengan huruf berbeda.
+    let mut reference_names: Vec<&str> = reference_genera
         .iter()
-        .map(|genus| genus.trim().to_string())
+        .map(|genus| genus.trim())
+        .filter(|genus| !genus.is_empty())
+        .collect();
+    reference_names.sort_unstable();
+    let spelling_of: BTreeMap<String, &str> =
+        reference_names
+            .into_iter()
+            .fold(BTreeMap::new(), |mut acc, name| {
+                acc.entry(normalize_genus(name)).or_insert(name);
+                acc
+            });
+
+    let reference_keys: HashSet<String> = spelling_of.keys().cloned().collect();
+    let our_keys: HashSet<String> = our_genera
+        .iter()
+        .map(|genus| normalize_genus(genus))
         .filter(|genus| !genus.is_empty())
         .collect();
 
-    let missing = find_missing_taxa(&reference, our_genera);
-    let covered_count = reference.len().saturating_sub(missing.len());
-    let score = calculate_coverage_score(covered_count, reference.len());
+    let missing: Vec<String> = find_missing_taxa(&reference_keys, &our_keys)
+        .iter()
+        .filter_map(|key| spelling_of.get(key))
+        .map(|name| name.to_string())
+        .collect();
 
+    let covered_count = reference_keys.len().saturating_sub(missing.len());
+    let score = calculate_coverage_score(covered_count, reference_keys.len());
     generate_gap_report(&missing, score)
+}
+
+/// Normalizes a genus name for comparison: trimmed and lowercase.
+fn normalize_genus(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 /// Convenience function to run gap analysis directly from a slice of [`Taxon`] nodes.
@@ -245,10 +277,105 @@ pub fn analyze_taxonomic_gap_from_taxons(
     analyze_taxonomic_gap(&our_genera, reference_genera)
 }
 
+/// Finds families and genera that are present but poorly represented.
+///
+/// Unlike [`analyze_taxonomic_gap`], which reports taxa that are *absent* compared with
+/// a reference checklist, this reports taxa that exist in the dataset with at most
+/// `max_species` species: candidates for further data collection. Taxa with an unknown
+/// (zero) identifier are ignored.
+///
+/// Family and genus names and parents are read from each species' own taxonomy: a
+/// genus' parent is its family, and a family's parent is its order when known.
+///
+/// # Arguments
+///
+/// * `species` - The species dataset.
+/// * `max_species` - Highest species count that still counts as poorly represented.
+///
+/// # Returns
+///
+/// Families and genera with `species_count <= max_species`, fewest species first, then
+/// by name. `max_species == 0` yields an empty list.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let sparse = find_underrepresented_taxa(&species, 2);
+/// for entry in sparse {
+///     println!("{}: {} species", entry.taxon.name, entry.species_count);
+/// }
+/// ```
+pub fn find_underrepresented_taxa(
+    species: &[Species],
+    max_species: usize,
+) -> Vec<UnderrepresentedTaxon> {
+    let families = sparse_taxa(species, max_species, |sp| Taxon {
+        id: TaxonId(sp.taxonomy.family_id),
+        name: sp.taxonomy.family.trim().to_string(),
+        rank: TaxonomicRank::Family,
+        parent_id: known_id(sp.taxonomy.order_id),
+    });
+    let genera = sparse_taxa(species, max_species, |sp| Taxon {
+        id: TaxonId(sp.taxonomy.genus_id),
+        name: sp.taxonomy.genus.trim().to_string(),
+        rank: TaxonomicRank::Genus,
+        parent_id: known_id(sp.taxonomy.family_id),
+    });
+
+    let mut combined: Vec<UnderrepresentedTaxon> = families.into_iter().chain(genera).collect();
+    combined.sort_by(|a, b| {
+        a.species_count
+            .cmp(&b.species_count)
+            .then_with(|| a.taxon.name.cmp(&b.taxon.name))
+            .then_with(|| a.taxon.id.0.cmp(&b.taxon.id.0))
+    });
+    combined
+}
+
+/// Wraps a raw identifier, treating `0` as "unknown".
+fn known_id(id: u64) -> Option<TaxonId> {
+    (id != 0).then_some(TaxonId(id))
+}
+
+/// Counts species per taxon (as defined by `to_taxon`) and keeps the sparse ones.
+fn sparse_taxa(
+    species: &[Species],
+    max_species: usize,
+    to_taxon: impl Fn(&Species) -> Taxon,
+) -> Vec<UnderrepresentedTaxon> {
+    let taxa: HashMap<TaxonId, Taxon> = species
+        .iter()
+        .map(&to_taxon)
+        .filter(|taxon| taxon.id.0 != 0)
+        .fold(HashMap::new(), |mut acc, taxon| {
+            acc.entry(taxon.id).or_insert(taxon);
+            acc
+        });
+
+    count_by_key(species, |sp| to_taxon(sp).id.0)
+        .into_iter()
+        .filter(|(_, count)| *count <= max_species)
+        .filter_map(|(id, count)| {
+            taxa.get(&TaxonId(id))
+                .cloned()
+                .map(|taxon| UnderrepresentedTaxon {
+                    taxon,
+                    species_count: count,
+                })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::types::TaxonId;
+
+    // 1. GENUS EXTRACTION TESTS
+    // Tujuan:
+    // Menguji proses pengambilan nama genus dari data taksonomi,
+    // termasuk penyaringan rank genus dan penanganan nama kosong
+    // atau yang hanya berisi whitespace.
 
     #[test]
     fn test_extract_our_genera_filters_only_genera() {
@@ -329,6 +456,12 @@ mod tests {
         assert!(genera.contains("Durio"));
     }
 
+    // 2. MISSING TAXA DETECTION TESTS
+    // Tujuan:
+    // Menguji proses identifikasi genus yang belum tersedia dalam
+    // database berdasarkan perbandingan dengan data referensi,
+    // termasuk kondisi seluruh genus tersedia atau tidak tersedia.
+
     #[test]
     fn test_find_missing_taxa_scenario_2_planning() {
         // From Planning_Modul_3_Taxonomy §15 Skenario 2:
@@ -378,6 +511,12 @@ mod tests {
         );
     }
 
+    // 3. COVERAGE CALCULATION TESTS
+    // Tujuan:
+    // Menguji perhitungan nilai cakupan genus berdasarkan jumlah
+    // genus yang terwakili dibandingkan dengan jumlah genus pada
+    // data referensi, termasuk kondisi data kosong.
+
     #[test]
     fn test_calculate_coverage_score() {
         assert_eq!(calculate_coverage_score(80, 100), 0.80);
@@ -386,6 +525,12 @@ mod tests {
         assert_eq!(calculate_coverage_score(0, 0), 0.0);
         assert_eq!(calculate_coverage_score(50, 0), 0.0);
     }
+
+    // 4. GAP REPORT GENERATION TESTS
+    // Tujuan:
+    // Menguji proses pembuatan laporan kesenjangan taksonomi,
+    // termasuk daftar genus yang belum tersedia dan nilai
+    // coverage score yang dihasilkan.
 
     #[test]
     fn test_generate_gap_report() {
@@ -399,6 +544,13 @@ mod tests {
         assert_eq!(report.coverage_score, 0.75);
     }
 
+    // 5. TAXONOMIC GAP ANALYSIS TESTS
+    // Tujuan:
+    // Menguji proses analisis kesenjangan taksonomi secara
+    // menyeluruh, termasuk perbandingan data internal dengan
+    // referensi, normalisasi nama genus, penanganan perbedaan
+    // huruf besar-kecil, serta perhitungan coverage score.
+
     #[test]
     fn test_analyze_taxonomic_gap_full_pipeline() {
         let our_genera: HashSet<String> = vec![
@@ -408,7 +560,6 @@ mod tests {
         ]
         .into_iter()
         .collect();
-
         let ref_genera: HashSet<String> = vec![
             "Shorea".to_string(),
             "Hopea".to_string(),
@@ -486,5 +637,64 @@ mod tests {
 
         assert_eq!(report.missing_taxa, vec!["Vatica".to_string()]);
         assert!((report.coverage_score - 0.5).abs() < f64::EPSILON);
+    }
+
+    fn genus_set(items: &[&str]) -> HashSet<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn test_analyze_taxonomic_gap_ignores_letter_case_and_whitespace() {
+        let our_genera = genus_set(&["shorea", " HOPEA "]);
+        let reference = genus_set(&["Shorea", "Hopea", "Vatica"]);
+
+        let report = analyze_taxonomic_gap(&our_genera, &reference);
+
+        assert_eq!(report.missing_taxa, vec!["Vatica".to_string()]);
+        assert!((report.coverage_score - 2.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_analyze_taxonomic_gap_counts_case_variants_of_a_genus_once() {
+        let reference = genus_set(&["Vatica", "vatica"]);
+
+        let uncovered = analyze_taxonomic_gap(&HashSet::new(), &reference);
+        assert_eq!(uncovered.missing_taxa, vec!["Vatica".to_string()]);
+        assert_eq!(uncovered.coverage_score, 0.0);
+
+        let covered = analyze_taxonomic_gap(&genus_set(&["VATICA"]), &reference);
+        assert!(covered.missing_taxa.is_empty());
+        assert_eq!(covered.coverage_score, 1.0);
+    }
+
+    #[test]
+    fn test_analyze_taxonomic_gap_represented_and_missing_split_the_reference() {
+        // Referensi 4 genus: 3 terwakili, 1 hilang. "Durio" ada di data kita
+        // tetapi tidak di referensi, jadi tidak menaikkan skor.
+        let our_genera = genus_set(&["Shorea", "Hopea", "Dipterocarpus", "Durio"]);
+        let reference = genus_set(&["Shorea", "Hopea", "Dipterocarpus", "Vatica"]);
+
+        let report = analyze_taxonomic_gap(&our_genera, &reference);
+
+        let represented = reference.len() - report.missing_taxa.len();
+        assert_eq!(report.missing_taxa, vec!["Vatica".to_string()]);
+        assert_eq!(represented, 3);
+        assert!((report.coverage_score - represented as f64 / reference.len() as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_analyze_taxonomic_gap_full_and_zero_coverage() {
+        let reference = genus_set(&["Shorea", "Hopea"]);
+
+        let full = analyze_taxonomic_gap(&genus_set(&["Shorea", "Hopea", "Pongo"]), &reference);
+        assert!(full.missing_taxa.is_empty());
+        assert_eq!(full.coverage_score, 1.0);
+
+        let none = analyze_taxonomic_gap(&genus_set(&["Pongo"]), &reference);
+        assert_eq!(
+            none.missing_taxa,
+            vec!["Hopea".to_string(), "Shorea".to_string()]
+        );
+        assert_eq!(none.coverage_score, 0.0);
     }
 }

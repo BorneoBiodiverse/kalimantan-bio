@@ -40,7 +40,11 @@ fn test_end_to_end_knowledge_exploration_flow() {
 
     // Verify graph construction
     assert!(report.graph.nodes.iter().any(|node| node.id == "species:1"));
-    assert!(report.graph.nodes.iter().any(|node| node.id == "publication:pub-001"));
+    assert!(report
+        .graph
+        .nodes
+        .iter()
+        .any(|node| node.id == "publication:pub-001"));
 }
 
 #[test]

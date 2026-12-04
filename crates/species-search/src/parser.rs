@@ -50,9 +50,7 @@ fn normalize_iucn_code(val: &str) -> Option<String> {
         }
         "en" | "endangered" | "genting" => Some("EN".to_string()),
         "vu" | "vulnerable" | "rentan" => Some("VU".to_string()),
-        "nt" | "near-threatened" | "near_threatened" | "hampir-terancam" => {
-            Some("NT".to_string())
-        }
+        "nt" | "near-threatened" | "near_threatened" | "hampir-terancam" => Some("NT".to_string()),
         "lc" | "least-concern" | "least_concern" | "risiko-rendah" => Some("LC".to_string()),
         "dd" | "data-deficient" | "data_deficient" | "kurang-data" => Some("DD".to_string()),
         "ew" | "extinct-in-the-wild" | "punah-di-alam" => Some("EW".to_string()),
@@ -67,9 +65,7 @@ fn normalize_iucn_code(val: &str) -> Option<String> {
 /// Maps a raw CITES designation to standard representation.
 fn normalize_cites(val: &str) -> Option<String> {
     match val.to_lowercase().as_str() {
-        "i" | "1" | "appendix-i" | "appendix_i" | "appendix-1" => {
-            Some("Appendix I".to_string())
-        }
+        "i" | "1" | "appendix-i" | "appendix_i" | "appendix-1" => Some("Appendix I".to_string()),
         "ii" | "2" | "appendix-ii" | "appendix_ii" | "appendix-2" => {
             Some("Appendix II".to_string())
         }
@@ -113,9 +109,7 @@ fn normalize_kingdom(val: &str) -> Option<String> {
         "tumbuhan" | "tanaman" | "flora" | "pohon" | "plantae" | "plant" | "plants" => {
             Some("Plantae".to_string())
         }
-        "jamur" | "fungi" | "fungus" | "mushroom" | "mushrooms" => {
-            Some("Fungi".to_string())
-        }
+        "jamur" | "fungi" | "fungus" | "mushroom" | "mushrooms" => Some("Fungi".to_string()),
         _ => None,
     }
 }
@@ -123,36 +117,19 @@ fn normalize_kingdom(val: &str) -> Option<String> {
 /// Maps a raw class / category name (multilingual) to standard scientific name.
 fn normalize_class(val: &str) -> Option<String> {
     match val.to_lowercase().as_str() {
-        "mamalia" | "mammalia" | "mammal" | "mammals" | "menyusui" => {
-            Some("Mammalia".to_string())
-        }
-        "reptil" | "reptilia" | "reptile" | "reptiles" | "melata" => {
-            Some("Reptilia".to_string())
-        }
-        "aves" | "burung" | "unggas" | "bird" | "birds" => {
-            Some("Aves".to_string())
-        }
-        "amfibi" | "amphibia" | "amphibian" | "amphibians" => {
-            Some("Amphibia".to_string())
-        }
+        "mamalia" | "mammalia" | "mammal" | "mammals" | "menyusui" => Some("Mammalia".to_string()),
+        "reptil" | "reptilia" | "reptile" | "reptiles" | "melata" => Some("Reptilia".to_string()),
+        "aves" | "burung" | "unggas" | "bird" | "birds" => Some("Aves".to_string()),
+        "amfibi" | "amphibia" | "amphibian" | "amphibians" => Some("Amphibia".to_string()),
         "ikan" | "pisces" | "fish" | "fishes" | "actinopterygii" => {
             Some("Actinopterygii".to_string())
         }
-        "serangga" | "insekta" | "insecta" | "insect" | "insects" => {
-            Some("Insecta".to_string())
-        }
-        "arachnida" | "arachnid" | "arachnids" | "laba-laba" | "labalaba" | "spider" | "spiders" => {
-            Some("Arachnida".to_string())
-        }
-        "magnoliopsida" | "dikotil" | "dicot" | "dicotyledon" => {
-            Some("Magnoliopsida".to_string())
-        }
-        "liliopsida" | "monokotil" | "monocot" | "monocotyledon" => {
-            Some("Liliopsida".to_string())
-        }
-        "pinopsida" | "konifer" | "conifer" | "gymnospermae" => {
-            Some("Pinopsida".to_string())
-        }
+        "serangga" | "insekta" | "insecta" | "insect" | "insects" => Some("Insecta".to_string()),
+        "arachnida" | "arachnid" | "arachnids" | "laba-laba" | "labalaba" | "spider"
+        | "spiders" => Some("Arachnida".to_string()),
+        "magnoliopsida" | "dikotil" | "dicot" | "dicotyledon" => Some("Magnoliopsida".to_string()),
+        "liliopsida" | "monokotil" | "monocot" | "monocotyledon" => Some("Liliopsida".to_string()),
+        "pinopsida" | "konifer" | "conifer" | "gymnospermae" => Some("Pinopsida".to_string()),
         _ => None,
     }
 }
@@ -277,9 +254,7 @@ fn classify_token(token: &str) -> TokenKind {
         "reptil" | "reptilia" | "reptile" | "reptiles" | "melata" => {
             TokenKind::Class("Reptilia".to_string())
         }
-        "aves" | "burung" | "unggas" | "bird" | "birds" => {
-            TokenKind::Class("Aves".to_string())
-        }
+        "aves" | "burung" | "unggas" | "bird" | "birds" => TokenKind::Class("Aves".to_string()),
         "amfibi" | "amphibia" | "amphibian" | "amphibians" => {
             TokenKind::Class("Amphibia".to_string())
         }
@@ -289,9 +264,8 @@ fn classify_token(token: &str) -> TokenKind {
         "serangga" | "insekta" | "insecta" | "insect" | "insects" => {
             TokenKind::Class("Insecta".to_string())
         }
-        "arachnida" | "arachnid" | "arachnids" | "laba-laba" | "labalaba" | "spider" | "spiders" => {
-            TokenKind::Class("Arachnida".to_string())
-        }
+        "arachnida" | "arachnid" | "arachnids" | "laba-laba" | "labalaba" | "spider"
+        | "spiders" => TokenKind::Class("Arachnida".to_string()),
         "magnoliopsida" | "dikotil" | "dicot" | "dicotyledon" => {
             TokenKind::Class("Magnoliopsida".to_string())
         }
@@ -643,20 +617,20 @@ mod tests {
         assert_eq!(punctuated.iucn, Some("CR".to_string()));
 
         assert_eq!(parse_query("iucn:cr,").iucn, Some("CR".to_string()));
-        assert_eq!(parse_query("orangutan!").free_text, vec!["orangutan".to_string()]);
-        assert_eq!(parse_query("\"orangutan\"").free_text, vec!["orangutan".to_string()]);
+        assert_eq!(
+            parse_query("orangutan!").free_text,
+            vec!["orangutan".to_string()]
+        );
+        assert_eq!(
+            parse_query("\"orangutan\"").free_text,
+            vec!["orangutan".to_string()]
+        );
     }
 
     #[test]
     fn test_punctuation_does_not_break_phrases() {
-        assert_eq!(
-            parse_query("hampir terancam,").iucn,
-            Some("NT".to_string())
-        );
-        assert_eq!(
-            parse_query("punah di alam!").iucn,
-            Some("EW".to_string())
-        );
+        assert_eq!(parse_query("hampir terancam,").iucn, Some("NT".to_string()));
+        assert_eq!(parse_query("punah di alam!").iucn, Some("EW".to_string()));
     }
 
     #[test]
@@ -684,10 +658,7 @@ mod tests {
     fn test_natural_language_aliases_match_prefixed_form() {
         assert_eq!(parse_query("menyusui").class, Some("Mammalia".to_string()));
         assert_eq!(parse_query("melata").class, Some("Reptilia".to_string()));
-        assert_eq!(
-            parse_query("konifer").class,
-            Some("Pinopsida".to_string())
-        );
+        assert_eq!(parse_query("konifer").class, Some("Pinopsida".to_string()));
         assert_eq!(
             parse_query("kelas:menyusui").class,
             Some("Mammalia".to_string())
@@ -713,4 +684,3 @@ mod tests {
         assert_eq!(filters.free_text, vec!["hutan".to_string()]);
     }
 }
-

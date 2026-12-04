@@ -24,15 +24,12 @@ use std::hash::Hash;
 /// ```rust,ignore
 /// let counts = count_by_key(&species, |s| s.taxonomy.family.clone());
 /// ```
-
 pub fn count_by_key<T, K: Hash + Eq>(items: &[T], key_fn: impl Fn(&T) -> K) -> HashMap<K, usize> {
-    let mut counts = HashMap::new();
-    for item in items {
-        *counts.entry(key_fn(item)).or_insert(0) += 1;
-    }
-    counts
+    items.iter().fold(HashMap::new(), |mut acc, item| {
+        *acc.entry(key_fn(item)).or_insert(0) += 1;
+        acc
+    })
 }
-
 /// Get a frequency distribution sorted by count (descending).
 ///
 /// # Arguments
@@ -60,7 +57,7 @@ pub fn frequency_distribution<T, K: Hash + Eq + Clone>(
 ) -> Vec<(K, usize)> {
     let counts = count_by_key(items, key_fn);
     let mut dist: Vec<(K, usize)> = counts.into_iter().collect();
-    dist.sort_by(|a, b| b.1.cmp(&a.1));
+    dist.sort_by_key(|a| std::cmp::Reverse(a.1));
     dist
 }
 
@@ -88,10 +85,10 @@ pub fn frequency_distribution<T, K: Hash + Eq + Clone>(
 /// ```
 pub fn calculate_coverage_percentage(available: usize, total: usize) -> f64 {
     if total == 0 {
-        return 0.0;
+        0.0
+    } else {
+        (available as f64 / total as f64).clamp(0.0, 1.0)
     }
-
-    available.min(total) as f64 / total as f64
 }
 
 /// Build a timeline: count items per year.
@@ -116,9 +113,8 @@ pub fn calculate_coverage_percentage(available: usize, total: usize) -> f64 {
 /// // Returns: {2020: 5, 2021: 8, 2022: 12, ...}
 /// ```
 pub fn build_timeline<T>(items: &[T], year_fn: impl Fn(&T) -> u16) -> BTreeMap<u16, usize> {
-    let mut timeline = BTreeMap::new();
-    for item in items {
-        *timeline.entry(year_fn(item)).or_insert(0) += 1;
-    }
-    timeline
+    items.iter().fold(BTreeMap::new(), |mut acc, item| {
+        *acc.entry(year_fn(item)).or_insert(0) += 1;
+        acc
+    })
 }
