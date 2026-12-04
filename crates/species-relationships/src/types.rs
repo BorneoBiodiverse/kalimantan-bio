@@ -1,7 +1,7 @@
 //! Module-specific types for the Species Relationship Explorer.
 
 use kalimantanbio_shared::core::Species;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Identifier of a species in the network.
 pub type SpeciesId = u64;
@@ -90,10 +90,16 @@ pub struct RelationshipScore {
 pub struct RelatedSpecies {
     /// The related species.
     pub species: Species,
+
     /// Relationship score.
     pub score: RelationshipScore,
+
     /// Human-readable explanations.
     pub explanations: Vec<String>,
+
+    /// Taxonomic affinity level relative to center: "genus", "family", "order", or None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxonomic_affinity: Option<String>,
 }
 
 /// Network node.
@@ -101,8 +107,10 @@ pub struct RelatedSpecies {
 pub struct NetworkNode {
     /// Species identifier.
     pub id: SpeciesId,
+
     /// Display label.
     pub label: String,
+
     /// Whether this node is the center species.
     pub is_center: bool,
 }
@@ -112,12 +120,19 @@ pub struct NetworkNode {
 pub struct NetworkEdge {
     /// Source node.
     pub source: SpeciesId,
+
     /// Target node.
     pub target: SpeciesId,
+
     /// Relationship score of the edge.
     pub score: RelationshipScore,
+
     /// Human-readable explanations.
     pub explanations: Vec<String>,
+
+    /// Taxonomic affinity level relative to center: "genus", "family", "order", or None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxonomic_affinity: Option<String>,
 }
 
 /// The species relationship network.
@@ -142,6 +157,66 @@ pub struct ExplorerResult {
     pub weights: ScoreWeights,
     /// Scoring formula version.
     pub scoring_version: String,
+}
+
+/// Evidence dimension a revision targets (the two set-valued fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RevisionField {
+    /// `Species.habitats` labels.
+    #[serde(rename = "habitats")]
+    Habitat,
+    /// `Species.characteristics` labels (e.g. `growth_form:tree`).
+    #[serde(rename = "characteristics")]
+    Characteristic,
+}
+
+/// Set mutation a revision applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RevisionAction {
+    /// Insert the value into the target set.
+    Add,
+    /// Remove the value from the target set.
+    Remove,
+}
+
+/// Moderation state of a proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RevisionStatus {
+    /// Awaiting owner review; no effect on data.
+    Pending,
+    /// Applied (and re-applied on startup fold).
+    Approved,
+    /// Never applied.
+    Rejected,
+}
+
+/// One public revision proposal for a species' relationship evidence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RelationshipRevision {
+    /// Monotonic revision id, assigned by the api-server.
+    pub id: u64,
+    /// Target species id.
+    pub species_id: u64,
+    /// Evidence set being revised.
+    pub field: RevisionField,
+    /// Set mutation to apply.
+    pub action: RevisionAction,
+    /// Normalized label to add or remove (1–80 chars).
+    pub value: String,
+    /// Public justification (10–500 chars).
+    pub reason: String,
+    /// Optional source URL (`http`/`https`, at most 300 chars).
+    pub citation_url: Option<String>,
+    /// Moderation state.
+    pub status: RevisionStatus,
+    /// Unix seconds, stamped by the adapter (never by the domain).
+    pub submitted_at: Option<u64>,
+    /// Unix seconds of the review decision, stamped by the adapter.
+    pub reviewed_at: Option<u64>,
+    /// Optional owner note on rejection.
+    pub review_note: Option<String>,
 }
 
 pub use crate::error::ExplorerError;

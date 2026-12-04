@@ -173,7 +173,7 @@ Fixtures (MASTERPLAN §5.5): `shared/fixtures/species.json`, `shared/fixtures/ta
 | Crate | `pub fn` |
 | --- | --- |
 | `species-search` | `search`, `recommend_related_queries` |
-| `species-relationships` | `explore_relationships`, `calculate_relationship` |
+| `species-relationships` | `explore_relationships`, `calculate_relationship`, `validate_revision`, `apply_revision`, `apply_approved_revisions` |
 | `taxonomy` | `generate_taxonomy_report`, `calculate_diversity`, `analyze_taxonomic_gap` |
 | `species-comparison` | `compare_species`, `calculate_pair_similarity` |
 | `knowledge-citations` | `explore_knowledge`, `recommend_citations`, `export_citations` |

@@ -108,8 +108,9 @@ fn error(status: StatusCode, code: &str, message: impl Into<String>) -> ApiError
     )
 }
 
-fn snapshot(state: &AppState) -> Result<&Vec<Species>, ApiError> {
-    state.species.as_ref().as_ref().map_err(|reason| {
+async fn snapshot(state: &AppState) -> Result<Vec<Species>, ApiError> {
+    let guard = state.species.read().await;
+    guard.as_ref().as_ref().cloned().map_err(|reason| {
         eprintln!("[api-server] data source unavailable: {reason}");
         error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -119,9 +120,22 @@ fn snapshot(state: &AppState) -> Result<&Vec<Species>, ApiError> {
     })
 }
 
-fn observations_snapshot(state: &AppState) -> Result<&Vec<Observation>, ApiError> {
-    state.observations.as_ref().as_ref().map_err(|reason| {
-        eprintln!("[api-server] observation data source unavailable: {reason}");
+fn load_observations() -> Result<Vec<Observation>, ApiError> {
+    let default_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../shared/fixtures/observations.json"
+    );
+    let path = std::env::var("OBSERVATIONS_FIXTURE").unwrap_or_else(|_| default_path.to_string());
+    let raw = std::fs::read_to_string(&path).map_err(|reason| {
+        eprintln!("[api-server] observation data source unavailable ({path}): {reason}");
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "data_unavailable",
+            "observation data source is temporarily unavailable",
+        )
+    })?;
+    serde_json::from_str(&raw).map_err(|reason| {
+        eprintln!("[api-server] observation fixture invalid ({path}): {reason}");
         error(
             StatusCode::SERVICE_UNAVAILABLE,
             "data_unavailable",
@@ -433,7 +447,8 @@ pub async fn get_tree(
         return Err(blank_taxon());
     }
 
-    let tree = build_tree(snapshot(&state)?, taxon, max_level);
+    let species = snapshot(&state).await?;
+    let tree = build_tree(&species, taxon, max_level);
     match (taxon, tree.is_empty()) {
         (Some(name), true) => Err(taxon_not_found(name)),
         _ => Ok(Json(json!({ "status": "success", "data": tree }))),
@@ -469,8 +484,8 @@ pub async fn get_explore(
     if params.taxon.trim().is_empty() {
         return Err(blank_taxon());
     }
-    let species = snapshot(&state)?;
-    let (taxons, remapped) = build_domain_taxons_and_species(species);
+    let species = snapshot(&state).await?;
+    let (taxons, remapped) = build_domain_taxons_and_species(&species);
     let target = taxons
         .iter()
         .find(|taxon| name_matches(&taxon.name, &params.taxon))
@@ -524,12 +539,12 @@ pub async fn get_diversity(
     State(state): State<AppState>,
     Query(params): Query<DiversityParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let species = snapshot(&state)?;
+    let species = snapshot(&state).await?;
     let stats = match params.taxon.as_deref() {
-        None => calculate_diversity(species),
+        None => calculate_diversity(&species),
         Some(taxon) if taxon.trim().is_empty() => return Err(blank_taxon()),
         Some(taxon) => {
-            let subset = species_of_taxon(species, taxon);
+            let subset = species_of_taxon(&species, taxon);
             if subset.is_empty() {
                 return Err(taxon_not_found(taxon));
             }
@@ -563,20 +578,20 @@ pub async fn get_diversity(
 /// let response = get_endemic(State(state)).await;
 /// ```
 pub async fn get_endemic(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let species = snapshot(&state)?;
+    let species = snapshot(&state).await?;
     if species.is_empty() {
         return Ok(Json(json!({
             "status": "success",
             "data": { "endemic_genera": [], "endemic_families": [] },
         })));
     }
-    let input = build_input(species, HashSet::new());
+    let input = build_input(&species, HashSet::new());
     let report = run_report(&input)?;
     let taxa: HashMap<TaxonId, &RawTaxonRecord> =
         input.raw_taxons.iter().map(|t| (t.id, t)).collect();
 
     let mut by_genus: HashMap<u64, Vec<Species>> = HashMap::new();
-    for sp in species {
+    for sp in &species {
         by_genus
             .entry(sp.taxonomy.genus_id)
             .or_default()
@@ -748,11 +763,11 @@ pub async fn get_gaps(
         Some(Some(r @ (TaxonomicRank::Family | TaxonomicRank::Genus))) => r,
         Some(_) => return Err(invalid_rank("rank must be family or genus")),
     };
-    let species = snapshot(&state)?;
-    let few = underrepresented(species, rank, params.max_species.unwrap_or(1));
+    let species = snapshot(&state).await?;
+    let few = underrepresented(&species, rank, params.max_species.unwrap_or(1));
 
     let (coverage, note) = match load_reference_genera().await {
-        Ok(reference) => (Some(coverage(species, &reference)), Value::Null),
+        Ok(reference) => (Some(coverage(&species, &reference)), Value::Null),
         Err(reason) => {
             eprintln!("[api-server] reference checklist unavailable: {reason}");
             (
@@ -792,12 +807,13 @@ pub async fn get_distribution(
     State(state): State<AppState>,
     Query(params): Query<DistributionParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let species = snapshot(&state)?;
-    let observations = observations_snapshot(&state)?;
+    let species = snapshot(&state).await?;
+    let observations = load_observations()?;
     if params.taxon.as_deref().is_some_and(|t| t.trim().is_empty()) {
         return Err(blank_taxon());
     }
-    let summary = summarize_taxonomic_distribution(params.taxon.as_deref(), species, observations);
+    let summary =
+        summarize_taxonomic_distribution(params.taxon.as_deref(), &species, &observations);
     if let Some(name) = params.taxon.as_deref() {
         if summary.total_species == 0 {
             return Err(taxon_not_found(name));
@@ -839,9 +855,9 @@ pub async fn get_synonyms(
             "name must not be empty",
         ));
     }
-    let species = snapshot(&state)?;
-    let resolved =
-        resolve_scientific_name(&params.name, species, &state.synonyms).ok_or_else(|| {
+    let species = snapshot(&state).await?;
+    let synonyms = taxonomy::dummy_synonym_records();
+    let resolved = resolve_scientific_name(&params.name, &species, &synonyms).ok_or_else(|| {
             error(
                 StatusCode::NOT_FOUND,
                 "name_not_found",
@@ -874,21 +890,14 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/species.json"
         );
-        let obs_path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../shared/fixtures/observations.json"
-        );
         let raw_species =
             std::fs::read_to_string(species_path).expect("species fixture must exist");
-        let raw_obs = std::fs::read_to_string(obs_path).expect("observations fixture must exist");
         let species: Vec<Species> =
             serde_json::from_str(&raw_species).expect("species fixture must parse");
-        let observations: Vec<Observation> =
-            serde_json::from_str(&raw_obs).expect("observations fixture must parse");
         AppState {
-            species: Arc::new(Ok(species)),
-            observations: Arc::new(Ok(observations)),
-            synonyms: Arc::new(taxonomy::dummy_synonym_records()),
+            species: Arc::new(tokio::sync::RwLock::new(Arc::new(Ok(species)))),
+            revisions: Arc::new(tokio::sync::RwLock::new(crate::RevisionStore::default())),
+            owner_key: None,
         }
     }
 
@@ -1215,7 +1224,13 @@ mod tests {
 
     #[tokio::test]
     async fn data_source_outage_returns_503() {
-        let state = AppState::unavailable("database unreachable");
+        let state = AppState {
+            species: Arc::new(tokio::sync::RwLock::new(Arc::new(Err(
+                "database unreachable".to_string(),
+            )))),
+            revisions: Arc::new(tokio::sync::RwLock::new(crate::RevisionStore::default())),
+            owner_key: None,
+        };
         for uri in [
             "tree",
             "explore?taxon=Hominidae",

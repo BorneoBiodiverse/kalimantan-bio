@@ -918,6 +918,11 @@ Module 1 - Species Search:
 
 Module 2 - Relationships:
   GET  /api/v1/species/:id/relationships?min_score={score}&limit={n}
+  POST /api/v1/species/:id/relationships/revisions
+  GET  /api/v1/species/:id/relationships/revisions
+  GET  /api/v1/revisions?status={pending|approved|rejected}
+  POST /api/v1/revisions/:id/approve
+  POST /api/v1/revisions/:id/reject
 
 Module 3 - Taxonomy:
   GET  /api/v1/taxonomy/tree

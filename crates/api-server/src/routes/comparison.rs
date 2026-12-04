@@ -89,7 +89,7 @@ pub async fn compare_species(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{build_router, AppState};
+    use crate::{build_router, AppState, RevisionStore};
     use axum::body::{to_bytes, Body};
     use axum::http::{Request, StatusCode};
     use std::sync::Arc;
@@ -101,14 +101,12 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/species.json"
         );
-
         let raw = std::fs::read_to_string(path).expect("fixture must exist");
         let species: Vec<Species> = serde_json::from_str(&raw).expect("fixture must parse");
-
         AppState {
-            species: Arc::new(Ok(species)),
-            observations: Arc::new(Err("observation data source is not configured".to_string())),
-            synonyms: Arc::new(taxonomy::dummy_synonym_records()),
+            species: Arc::new(tokio::sync::RwLock::new(Arc::new(Ok(species)))),
+            revisions: Arc::new(tokio::sync::RwLock::new(RevisionStore::default())),
+            owner_key: Some("test-owner-key".to_string()),
         }
     }
 
