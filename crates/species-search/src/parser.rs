@@ -1,410 +1,556 @@
 //! Stage 1 — Query Parsing and Filter Extraction.
 //!
-//! Converts raw search tokens into a structured [`QueryFilters`] instance.
+//! Converts raw search tokens directly into [`QueryFilters`] structs using pure
+//! functional transformations, monoid folding (`merge_filters`), and a static
+//! external vocabulary loaded once from `config/vocabulary.json`.
+//!
+//! Supported `key:value` prefixes (`iucn:`, `status:`, `p106:`, `protection:`,
+//! `perlindungan:`, `type:`, `species_type:`, `origin:`, `tipe:`, `asal:`,
+//! `cites:`, `kingdom_id:`, `class_id:`, `kingdom:`, `kerajaan:`, `class:`,
+//! `kelas:`, `kategori:`, `category:`, `order:`, `ordo:`, `family:`, `famili:`,
+//! `genus:`, `verified:`, `is_verified:`, `terverifikasi:`) are shared with
+//! Stage 4 (`recommendation::structured_token`) through the same vocabulary table.
 
-use crate::types::QueryFilters;
+use std::iter::once;
 
-/// Classification of a search token.
-#[derive(Debug, PartialEq, Eq)]
-enum TokenKind {
-    /// IUCN conservation status code (e.g. "CR", "EN", "VU").
-    Iucn(String),
-    /// Indonesian national protection status P.106 (e.g. "Dilindungi").
-    P106(String),
-    /// Species origin category (e.g. "Endemic", "Native", "Introduced").
-    SpeciesType(String),
-    /// CITES appendix designation (e.g. "Appendix I").
-    Cites(String),
-    /// Taxonomic kingdom identifier.
-    KingdomId(u64),
-    /// Taxonomic class identifier.
-    ClassId(u64),
-    /// Taxonomic kingdom name (e.g. "Animalia", "Plantae").
-    Kingdom(String),
-    /// Taxonomic class / category name (e.g. "Mammalia", "Reptilia", "Aves").
-    Class(String),
-    /// Taxonomic order name.
-    Order(String),
-    /// Taxonomic family name.
-    Family(String),
-    /// Taxonomic genus name.
-    Genus(String),
-    /// Record verification status.
-    IsVerified(bool),
-    /// Free-text keyword.
-    FreeText(String),
-}
+use kalimantanbio_shared::text::normalize_text;
 
-/// Accumulator state used during functional folding over tokens.
-#[derive(Default)]
-struct ParseState {
-    filters: QueryFilters,
-    pending_negation: bool,
-}
+use crate::types::{
+    CitesAppendix, IucnStatus, Kingdom, ProtectionStatus, QueryFilters, SpeciesOrigin,
+};
+use crate::vocab::{vocabulary, PrefixField};
 
-/// Maps a raw IUCN string to its standard uppercase representation.
-fn normalize_iucn_code(val: &str) -> Option<String> {
-    match val.to_lowercase().as_str() {
-        "cr" | "critically-endangered" | "critically_endangered" | "kritis" => {
-            Some("CR".to_string())
-        }
-        "en" | "endangered" | "genting" => Some("EN".to_string()),
-        "vu" | "vulnerable" | "rentan" => Some("VU".to_string()),
-        "nt" | "near-threatened" | "near_threatened" | "hampir-terancam" => {
-            Some("NT".to_string())
-        }
-        "lc" | "least-concern" | "least_concern" | "risiko-rendah" => Some("LC".to_string()),
-        "dd" | "data-deficient" | "data_deficient" | "kurang-data" => Some("DD".to_string()),
-        "ew" | "extinct-in-the-wild" | "punah-di-alam" => Some("EW".to_string()),
-        "ex" | "extinct" | "punah" => Some("EX".to_string()),
-        other if other.len() == 2 && other.chars().all(|c| c.is_ascii_alphabetic()) => {
-            Some(other.to_uppercase())
-        }
-        _ => None,
-    }
-}
-
-/// Maps a raw CITES designation to standard representation.
-fn normalize_cites(val: &str) -> Option<String> {
-    match val.to_lowercase().as_str() {
-        "i" | "1" | "appendix-i" | "appendix_i" | "appendix-1" => {
-            Some("Appendix I".to_string())
-        }
-        "ii" | "2" | "appendix-ii" | "appendix_ii" | "appendix-2" => {
-            Some("Appendix II".to_string())
-        }
-        "iii" | "3" | "appendix-iii" | "appendix_iii" | "appendix-3" => {
-            Some("Appendix III".to_string())
-        }
-        other if !other.is_empty() => Some(other.to_string()),
-        _ => None,
-    }
-}
-
-/// Maps a raw species type to standard representation.
-fn normalize_species_type(val: &str) -> Option<String> {
-    match val.to_lowercase().as_str() {
-        "endemik" | "endemic" => Some("Endemic".to_string()),
-        "asli" | "native" => Some("Native".to_string()),
-        "introduksi" | "introduced" => Some("Introduced".to_string()),
-        other if !other.is_empty() => Some(other.to_string()),
-        _ => None,
-    }
-}
-
-/// Maps a raw P.106 protection value to standard representation.
-fn normalize_p106(val: &str) -> Option<String> {
-    match val.to_lowercase().as_str() {
-        "dilindungi" | "protected" | "true" | "ya" => Some("Dilindungi".to_string()),
-        "tidak-dilindungi" | "tidak_dilindungi" | "unprotected" | "false" | "tidak" | "bebas" => {
-            Some("Tidak Dilindungi".to_string())
-        }
-        other if !other.is_empty() => Some(other.to_string()),
-        _ => None,
-    }
-}
-
-/// Maps a raw kingdom name (multilingual) to standard scientific name.
-fn normalize_kingdom(val: &str) -> Option<String> {
-    match val.to_lowercase().as_str() {
-        "hewan" | "satwa" | "fauna" | "binatang" | "animalia" | "animal" | "animals" => {
-            Some("Animalia".to_string())
-        }
-        "tumbuhan" | "tanaman" | "flora" | "pohon" | "plantae" | "plant" | "plants" => {
-            Some("Plantae".to_string())
-        }
-        "jamur" | "fungi" | "fungus" | "mushroom" | "mushrooms" => {
-            Some("Fungi".to_string())
-        }
-        _ => None,
-    }
-}
-
-/// Maps a raw class / category name (multilingual) to standard scientific name.
-fn normalize_class(val: &str) -> Option<String> {
-    match val.to_lowercase().as_str() {
-        "mamalia" | "mammalia" | "mammal" | "mammals" | "menyusui" => {
-            Some("Mammalia".to_string())
-        }
-        "reptil" | "reptilia" | "reptile" | "reptiles" | "melata" => {
-            Some("Reptilia".to_string())
-        }
-        "aves" | "burung" | "unggas" | "bird" | "birds" => {
-            Some("Aves".to_string())
-        }
-        "amfibi" | "amphibia" | "amphibian" | "amphibians" => {
-            Some("Amphibia".to_string())
-        }
-        "ikan" | "pisces" | "fish" | "fishes" | "actinopterygii" => {
-            Some("Actinopterygii".to_string())
-        }
-        "serangga" | "insekta" | "insecta" | "insect" | "insects" => {
-            Some("Insecta".to_string())
-        }
-        "arachnida" | "arachnid" | "arachnids" | "laba-laba" | "labalaba" | "spider" | "spiders" => {
-            Some("Arachnida".to_string())
-        }
-        "magnoliopsida" | "dikotil" | "dicot" | "dicotyledon" => {
-            Some("Magnoliopsida".to_string())
-        }
-        "liliopsida" | "monokotil" | "monocot" | "monocotyledon" => {
-            Some("Liliopsida".to_string())
-        }
-        "pinopsida" | "konifer" | "conifer" | "gymnospermae" => {
-            Some("Pinopsida".to_string())
-        }
-        _ => None,
-    }
-}
-
-/// Parses a token with a known key-value prefix (e.g. `key:value`).
-fn parse_prefixed_token(prefix: &str, value: &str) -> Option<TokenKind> {
-    match prefix.to_lowercase().as_str() {
-        // `status:` is ambiguous in Indonesian queries: fall back to the P.106
-        // protection vocabulary when the value is not a valid IUCN code, so
-        // `status:dilindungi` does not become an imaginary IUCN category.
-        "iucn" | "status" => match normalize_iucn_code(value) {
-            Some(code) => Some(TokenKind::Iucn(code)),
-            None => match value.to_lowercase().as_str() {
-                "dilindungi" | "protected" | "tidak-dilindungi" | "tidak_dilindungi" | "bebas"
-                | "unprotected" => normalize_p106(value).map(TokenKind::P106),
-                _ => None,
-            },
-        },
-        "p106" | "protection" | "perlindungan" => normalize_p106(value).map(TokenKind::P106),
-        "type" | "species_type" | "origin" | "tipe" | "asal" => {
-            normalize_species_type(value).map(TokenKind::SpeciesType)
-        }
-        "cites" => normalize_cites(value).map(TokenKind::Cites),
-        "kingdom_id" => value.parse::<u64>().ok().map(TokenKind::KingdomId),
-        "class_id" => value.parse::<u64>().ok().map(TokenKind::ClassId),
-        "kingdom" | "kerajaan" => {
-            if let Ok(id) = value.parse::<u64>() {
-                Some(TokenKind::KingdomId(id))
-            } else if let Some(k) = normalize_kingdom(value) {
-                Some(TokenKind::Kingdom(k))
-            } else {
-                let mut c = value.chars();
-                Some(TokenKind::Kingdom(match c.next() {
-                    None => value.to_string(),
-                    Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                }))
-            }
-        }
-        "class" | "kelas" => {
-            if let Ok(id) = value.parse::<u64>() {
-                Some(TokenKind::ClassId(id))
-            } else if let Some(c) = normalize_class(value) {
-                Some(TokenKind::Class(c))
-            } else {
-                let mut c = value.chars();
-                Some(TokenKind::Class(match c.next() {
-                    None => value.to_string(),
-                    Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                }))
-            }
-        }
-        "kategori" | "category" => {
-            if let Some(c) = normalize_class(value) {
-                Some(TokenKind::Class(c))
-            } else if let Some(k) = normalize_kingdom(value) {
-                Some(TokenKind::Kingdom(k))
-            } else {
-                let mut c = value.chars();
-                Some(TokenKind::Class(match c.next() {
-                    None => value.to_string(),
-                    Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                }))
-            }
-        }
-        "order" | "ordo" => Some(TokenKind::Order(value.to_string())),
-        "family" | "famili" => Some(TokenKind::Family(value.to_string())),
-        "genus" => Some(TokenKind::Genus(value.to_string())),
-        "verified" | "is_verified" | "terverifikasi" => match value.to_lowercase().as_str() {
-            "true" | "1" | "yes" | "ya" => Some(TokenKind::IsVerified(true)),
-            "false" | "0" | "no" | "tidak" => Some(TokenKind::IsVerified(false)),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Classifies an individual token into a structured attribute or free text.
-fn classify_token(token: &str) -> TokenKind {
-    // 1. Check for key:value prefix syntax
-    if let Some((prefix, value)) = token.split_once(':') {
-        if let Some(kind) = parse_prefixed_token(prefix, value) {
-            return kind;
-        }
-    }
-
-    // 2. Check for standalone known keywords
-    let lower = token.to_lowercase();
-    match lower.as_str() {
-        // IUCN status codes (multi-lang)
-        "cr" | "kritis" | "critically-endangered" | "critically_endangered" => {
-            TokenKind::Iucn("CR".to_string())
-        }
-        "en" | "genting" | "endangered" => TokenKind::Iucn("EN".to_string()),
-        "vu" | "rentan" | "vulnerable" => TokenKind::Iucn("VU".to_string()),
-        "nt" | "hampir-terancam" | "near-threatened" | "near_threatened" => {
-            TokenKind::Iucn("NT".to_string())
-        }
-        "lc" | "risiko-rendah" | "least-concern" | "least_concern" => {
-            TokenKind::Iucn("LC".to_string())
-        }
-        "dd" | "kurang-data" | "data-deficient" | "data_deficient" => {
-            TokenKind::Iucn("DD".to_string())
-        }
-        "ew" | "punah-di-alam" | "extinct-in-the-wild" => TokenKind::Iucn("EW".to_string()),
-        "ex" | "punah" | "extinct" => TokenKind::Iucn("EX".to_string()),
-
-        // Protection status (P.106 multi-lang)
-        "dilindungi" | "protected" => TokenKind::P106("Dilindungi".to_string()),
-        "tidak-dilindungi" | "tidak_dilindungi" | "unprotected" | "bebas" => {
-            TokenKind::P106("Tidak Dilindungi".to_string())
-        }
-
-        // Species origin type
-        "endemik" | "endemic" => TokenKind::SpeciesType("Endemic".to_string()),
-        "asli" | "native" => TokenKind::SpeciesType("Native".to_string()),
-        "introduksi" | "introduced" => TokenKind::SpeciesType("Introduced".to_string()),
-
-        // Categories & Classes (Natural Language multi-lang)
-        "mamalia" | "mammalia" | "mammal" | "mammals" | "menyusui" => {
-            TokenKind::Class("Mammalia".to_string())
-        }
-        "reptil" | "reptilia" | "reptile" | "reptiles" | "melata" => {
-            TokenKind::Class("Reptilia".to_string())
-        }
-        "aves" | "burung" | "unggas" | "bird" | "birds" => {
-            TokenKind::Class("Aves".to_string())
-        }
-        "amfibi" | "amphibia" | "amphibian" | "amphibians" => {
-            TokenKind::Class("Amphibia".to_string())
-        }
-        "ikan" | "pisces" | "fish" | "fishes" | "actinopterygii" => {
-            TokenKind::Class("Actinopterygii".to_string())
-        }
-        "serangga" | "insekta" | "insecta" | "insect" | "insects" => {
-            TokenKind::Class("Insecta".to_string())
-        }
-        "arachnida" | "arachnid" | "arachnids" | "laba-laba" | "labalaba" | "spider" | "spiders" => {
-            TokenKind::Class("Arachnida".to_string())
-        }
-        "magnoliopsida" | "dikotil" | "dicot" | "dicotyledon" => {
-            TokenKind::Class("Magnoliopsida".to_string())
-        }
-        "liliopsida" | "monokotil" | "monocot" | "monocotyledon" => {
-            TokenKind::Class("Liliopsida".to_string())
-        }
-        "pinopsida" | "konifer" | "conifer" | "gymnospermae" => {
-            TokenKind::Class("Pinopsida".to_string())
-        }
-
-        // Kingdoms (Natural Language multi-lang)
-        "hewan" | "satwa" | "fauna" | "binatang" | "animalia" | "animal" | "animals" => {
-            TokenKind::Kingdom("Animalia".to_string())
-        }
-        "tumbuhan" | "tanaman" | "flora" | "pohon" | "plantae" | "plant" | "plants" => {
-            TokenKind::Kingdom("Plantae".to_string())
-        }
-        "jamur" | "fungi" | "fungus" | "mushroom" | "mushrooms" => {
-            TokenKind::Kingdom("Fungi".to_string())
-        }
-
-        // Verification status
-        "terverifikasi" | "verified" => TokenKind::IsVerified(true),
-
-        // Everything else is treated as free text
-        _ => TokenKind::FreeText(token.to_string()),
-    }
-}
-
-/// Multi-word phrases that must be matched as a single token.
+/// Maps a raw IUCN alias (English or Indonesian) to [`IucnStatus`] via the external vocabulary.
 ///
-/// Every entry maps a phrase (case-insensitive) to the hyphenated token that
-/// [`classify_token`] already understands. Without this, a phrase such as
-/// `punah di alam` would be split into `punah` (EX) plus stray free text.
-const PHRASES: &[(&[&str], &str)] = &[
-    (&["extinct", "in", "the", "wild"], "extinct-in-the-wild"),
-    (&["critically", "endangered"], "critically-endangered"),
-    (&["least", "concern"], "least-concern"),
-    (&["data", "deficient"], "data-deficient"),
-    (&["near", "threatened"], "near-threatened"),
-    (&["punah", "di", "alam"], "punah-di-alam"),
-    (&["hampir", "terancam"], "hampir-terancam"),
-    (&["risiko", "rendah"], "risiko-rendah"),
-    (&["kurang", "data"], "kurang-data"),
-    (&["tidak", "dilindungi"], "tidak-dilindungi"),
-    (&["appendix", "i"], "appendix-i"),
-    (&["appendix", "ii"], "appendix-ii"),
-    (&["appendix", "iii"], "appendix-iii"),
-    (&["laba", "laba"], "laba-laba"),
-];
-
-/// Collapses known multi-word phrases into their single hyphenated token.
+/// Arbitrary 2-letter unknown strings are rejected (`None`) instead of inventing
+/// non-existent IUCN categories.
 ///
-/// The longest matching phrase wins, and non-matching tokens are preserved.
+/// # Arguments
+///
+/// * `val` - Raw token or prefixed value (e.g. `"CR"`, `"kritis"`).
+///
+/// # Returns
+///
+/// `Some(IucnStatus)` when recognized by `config/vocabulary.json`, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(normalize_iucn("kritis"), Some(IucnStatus::Cr));
+/// assert_eq!(normalize_iucn("zz"), None);
+/// ```
+pub(crate) fn normalize_iucn(val: &str) -> Option<IucnStatus> {
+    vocabulary().iucn.get(&normalize_text(val)).copied()
+}
+
+/// Maps a raw CITES alias to [`CitesAppendix`] via the external vocabulary.
+///
+/// Short aliases (`"i"`, `"1"`, `"ii"`, `"2"`, `"iii"`, `"3"`, `"none"`) are only
+/// accepted when `allow_short` is `true` (after an explicit `cites:` prefix).
+///
+/// # Arguments
+///
+/// * `val` - Raw CITES string or alias.
+/// * `allow_short` - Whether prefix-only short forms like `"i"` or `"1"` are accepted.
+///
+/// # Returns
+///
+/// `Some(CitesAppendix)` when recognized, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(normalize_cites("appendix-i", false), Some(CitesAppendix::AppendixI));
+/// assert_eq!(normalize_cites("i", true), Some(CitesAppendix::AppendixI));
+/// assert_eq!(normalize_cites("i", false), None);
+/// ```
+pub(crate) fn normalize_cites(val: &str, allow_short: bool) -> Option<CitesAppendix> {
+    let key = normalize_text(val);
+    let vocab = vocabulary();
+    vocab
+        .cites
+        .get(&key)
+        .copied()
+        .or_else(|| allow_short.then(|| vocab.cites_prefixed.get(&key).copied()).flatten())
+}
+
+/// Maps a raw origin alias (e.g. `"endemik"`, `"asli"`) to [`SpeciesOrigin`].
+///
+/// # Arguments
+///
+/// * `val` - Raw origin string.
+///
+/// # Returns
+///
+/// `Some(SpeciesOrigin)` when recognized in `config/vocabulary.json`, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(normalize_species_type("endemik"), Some(SpeciesOrigin::Endemic));
+/// assert_eq!(normalize_species_type("unknown"), None);
+/// ```
+pub(crate) fn normalize_species_type(val: &str) -> Option<SpeciesOrigin> {
+    vocabulary().species_type.get(&normalize_text(val)).copied()
+}
+
+/// Maps a raw P.106 protection alias to [`ProtectionStatus`].
+///
+/// Boolean literals (`"true"`, `"ya"`, `"false"`, `"tidak"`) are accepted only
+/// when `allow_bool` is `true` (after an explicit `p106:`/`protection:` prefix),
+/// preventing standalone words like `"tidak"` in `"tidak ada"` from altering filters.
+///
+/// # Arguments
+///
+/// * `val` - Raw protection string.
+/// * `allow_bool` - Whether boolean literals map to [`ProtectionStatus`].
+///
+/// # Returns
+///
+/// `Some(ProtectionStatus)` when recognized, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(normalize_p106("dilindungi", false), Some(ProtectionStatus::Dilindungi));
+/// assert_eq!(normalize_p106("bebas", false), Some(ProtectionStatus::TidakDilindungi));
+/// ```
+pub(crate) fn normalize_p106(val: &str, allow_bool: bool) -> Option<ProtectionStatus> {
+    let key = normalize_text(val);
+    let vocab = vocabulary();
+    vocab.p106.get(&key).copied().or_else(|| {
+        allow_bool
+            .then(|| vocab.booleans.get(&key).copied())
+            .flatten()
+            .map(|flag| {
+                if flag {
+                    ProtectionStatus::Dilindungi
+                } else {
+                    ProtectionStatus::TidakDilindungi
+                }
+            })
+    })
+}
+
+/// Maps a raw multilingual kingdom alias to [`Kingdom`].
+///
+/// # Arguments
+///
+/// * `val` - Raw kingdom string (e.g. `"hewan"`, `"flora"`, `"Fungi"`).
+///
+/// # Returns
+///
+/// `Some(Kingdom)` when recognized in `config/vocabulary.json`, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(normalize_kingdom("tumbuhan"), Some(Kingdom::Plantae));
+/// ```
+pub(crate) fn normalize_kingdom(val: &str) -> Option<Kingdom> {
+    vocabulary().kingdom.get(&normalize_text(val)).copied()
+}
+
+/// Maps a raw multilingual class/category alias to its canonical DB class name.
+///
+/// # Arguments
+///
+/// * `val` - Raw class alias (e.g. `"mamalia"`, `"burung"`, `"menyusui"`).
+///
+/// # Returns
+///
+/// `Some(canonical_class)` when listed in `config/vocabulary.json`, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(normalize_class("mamalia"), Some("Mammalia".to_string()));
+/// ```
+pub(crate) fn normalize_class(val: &str) -> Option<String> {
+    vocabulary().class.get(&normalize_text(val)).cloned()
+}
+
+/// Capitalizes the first Unicode scalar of `value`, preserving the remainder.
+///
+/// # Arguments
+///
+/// * `value` - Input string slice.
+///
+/// # Returns
+///
+/// A new `String` with its first character uppercased, or empty string if `value` is empty.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(capitalize("diptera"), "Diptera");
+/// assert_eq!(capitalize(""), "");
+/// ```
+fn capitalize(value: &str) -> String {
+    value
+        .char_indices()
+        .next()
+        .map(|(_, first)| {
+            first
+                .to_uppercase()
+                .chain(value[first.len_utf8()..].chars())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses a `prefix:value` token directly into a single-constraint [`QueryFilters`] struct.
+///
+/// Ambiguous `status:` resolves IUCN first (`status:cr`), then falls back to
+/// P.106 protection (`status:dilindungi`), using [`normalize_p106`] directly with
+/// zero duplicated keyword lists.
+///
+/// # Arguments
+///
+/// * `prefix` - Left-hand key before `:` (e.g. `"iucn"`, `"kelas"`, `"status"`).
+/// * `value` - Right-hand value after `:`.
+///
+/// # Returns
+///
+/// `Some(QueryFilters)` when both prefix and value are valid, otherwise `None`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let f = parse_prefixed_token("status", "dilindungi").unwrap();
+/// assert_eq!(f.p106, Some(ProtectionStatus::Dilindungi));
+/// ```
+fn parse_prefixed_token(prefix: &str, value: &str) -> Option<QueryFilters> {
+    let field = vocabulary().prefixes.get(&normalize_text(prefix)).copied()?;
+
+    match field {
+        PrefixField::Iucn => normalize_iucn(value).map(|iucn| QueryFilters {
+            iucn: Some(iucn),
+            ..Default::default()
+        }),
+        PrefixField::Status => normalize_iucn(value)
+            .map(|iucn| QueryFilters {
+                iucn: Some(iucn),
+                ..Default::default()
+            })
+            .or_else(|| {
+                normalize_p106(value, false).map(|p106| QueryFilters {
+                    p106: Some(p106),
+                    ..Default::default()
+                })
+            }),
+        PrefixField::P106 => normalize_p106(value, true).map(|p106| QueryFilters {
+            p106: Some(p106),
+            ..Default::default()
+        }),
+        PrefixField::SpeciesType => {
+            normalize_species_type(value).map(|species_type| QueryFilters {
+                species_type: Some(species_type),
+                ..Default::default()
+            })
+        }
+        PrefixField::Cites => normalize_cites(value, true).map(|cites| QueryFilters {
+            cites: Some(cites),
+            ..Default::default()
+        }),
+        PrefixField::KingdomId => value.parse::<u64>().ok().map(|id| QueryFilters {
+            kingdom_id: Some(id),
+            ..Default::default()
+        }),
+        PrefixField::ClassId => value.parse::<u64>().ok().map(|id| QueryFilters {
+            class_id: Some(id),
+            ..Default::default()
+        }),
+        PrefixField::Kingdom => value
+            .parse::<u64>()
+            .ok()
+            .map(|id| QueryFilters {
+                kingdom_id: Some(id),
+                ..Default::default()
+            })
+            .or_else(|| {
+                normalize_kingdom(value).map(|kingdom| QueryFilters {
+                    kingdom: Some(kingdom),
+                    ..Default::default()
+                })
+            }),
+        PrefixField::Class => value
+            .parse::<u64>()
+            .ok()
+            .map(|id| QueryFilters {
+                class_id: Some(id),
+                ..Default::default()
+            })
+            .or_else(|| {
+                normalize_class(value).map(|class| QueryFilters {
+                    class: Some(class),
+                    ..Default::default()
+                })
+            })
+            .or_else(|| {
+                (!value.is_empty()).then(|| QueryFilters {
+                    class: Some(capitalize(value)),
+                    ..Default::default()
+                })
+            }),
+        PrefixField::Category => normalize_class(value)
+            .map(|class| QueryFilters {
+                class: Some(class),
+                ..Default::default()
+            })
+            .or_else(|| {
+                normalize_kingdom(value).map(|kingdom| QueryFilters {
+                    kingdom: Some(kingdom),
+                    ..Default::default()
+                })
+            })
+            .or_else(|| {
+                (!value.is_empty()).then(|| QueryFilters {
+                    class: Some(capitalize(value)),
+                    ..Default::default()
+                })
+            }),
+        PrefixField::Order => (!value.is_empty()).then(|| QueryFilters {
+            order: Some(value.to_string()),
+            ..Default::default()
+        }),
+        PrefixField::Family => (!value.is_empty()).then(|| QueryFilters {
+            family: Some(value.to_string()),
+            ..Default::default()
+        }),
+        PrefixField::Genus => (!value.is_empty()).then(|| QueryFilters {
+            genus: Some(value.to_string()),
+            ..Default::default()
+        }),
+        PrefixField::IsVerified => vocabulary()
+            .booleans
+            .get(&normalize_text(value))
+            .copied()
+            .map(|flag| QueryFilters {
+                is_verified: Some(flag),
+                ..Default::default()
+            }),
+    }
+}
+
+/// Looks up a standalone (unprefixed) token in the static external vocabulary.
+///
+/// # Arguments
+///
+/// * `token` - Cleaned query token without a recognized `key:value` prefix.
+///
+/// # Returns
+///
+/// `Some(QueryFilters)` populated with the matched attribute, or `None` for free text.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let f = lookup_keyword("mamalia").unwrap();
+/// assert_eq!(f.class.as_deref(), Some("Mammalia"));
+/// assert_eq!(lookup_keyword("orangutan"), None);
+/// ```
+fn lookup_keyword(token: &str) -> Option<QueryFilters> {
+    let key = normalize_text(token);
+    normalize_iucn(&key)
+        .map(|iucn| QueryFilters {
+            iucn: Some(iucn),
+            ..Default::default()
+        })
+        .or_else(|| {
+            normalize_p106(&key, false).map(|p106| QueryFilters {
+                p106: Some(p106),
+                ..Default::default()
+            })
+        })
+        .or_else(|| {
+            normalize_species_type(&key).map(|species_type| QueryFilters {
+                species_type: Some(species_type),
+                ..Default::default()
+            })
+        })
+        .or_else(|| {
+            normalize_cites(&key, false).map(|cites| QueryFilters {
+                cites: Some(cites),
+                ..Default::default()
+            })
+        })
+        .or_else(|| {
+            normalize_class(&key).map(|class| QueryFilters {
+                class: Some(class),
+                ..Default::default()
+            })
+        })
+        .or_else(|| {
+            normalize_kingdom(&key).map(|kingdom| QueryFilters {
+                kingdom: Some(kingdom),
+                ..Default::default()
+            })
+        })
+        .or_else(|| {
+            vocabulary()
+                .verified_keywords
+                .get(&key)
+                .copied()
+                .map(|flag| QueryFilters {
+                    is_verified: Some(flag),
+                    ..Default::default()
+                })
+        })
+}
+
+/// Classifies an individual token directly into a [`QueryFilters`] struct.
+///
+/// Evaluates `key:value` prefix syntax first (using the shared prefix contract in
+/// `config/vocabulary.json`), then standalone vocabulary keywords, and finally falls
+/// back to `QueryFilters { free_text: vec![token.to_string()], ..Default::default() }`.
+///
+/// # Arguments
+///
+/// * `token` - A cleaned non-empty query token.
+///
+/// # Returns
+///
+/// A [`QueryFilters`] representing the single classified token.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(classify_token("iucn:cr").iucn, Some(IucnStatus::Cr));
+/// assert_eq!(classify_token("bekantan").free_text, vec!["bekantan".to_string()]);
+/// ```
+fn classify_token(token: &str) -> QueryFilters {
+    token
+        .split_once(':')
+        .and_then(|(prefix, value)| parse_prefixed_token(prefix, value))
+        .or_else(|| lookup_keyword(token))
+        .unwrap_or_else(|| QueryFilters {
+            free_text: vec![token.to_string()],
+            ..Default::default()
+        })
+}
+
+/// Checks whether the leading slice of `tokens` matches `phrase` (normalized).
+///
+/// # Arguments
+///
+/// * `tokens` - Remaining token slice starting at the current position.
+/// * `phrase` - Lowercase words from a [`crate::vocab::PhraseRule`].
+///
+/// # Returns
+///
+/// `true` when `tokens` starts with all words in `phrase`, `false` otherwise.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let tokens = vec!["tidak".into(), "dilindungi".into()];
+/// let phrase = vec!["tidak".into(), "dilindungi".into()];
+/// assert!(starts_with_phrase(&tokens, &phrase));
+/// ```
+fn starts_with_phrase(tokens: &[String], phrase: &[String]) -> bool {
+    tokens.len() >= phrase.len()
+        && phrase
+            .iter()
+            .zip(tokens)
+            .all(|(word, token)| normalize_text(token) == *word)
+}
+
+/// Recursively collapses known multi-word phrases from `config/vocabulary.json`
+/// into single hyphenated tokens without mutation or imperative loops.
+///
+/// The longest matching phrase at the current position wins; non-matching tokens
+/// are preserved verbatim.
+///
+/// # Arguments
+///
+/// * `tokens` - Cleaned token slice to scan.
+///
+/// # Returns
+///
+/// A new `Vec<String>` with multi-word phrases merged.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let input = vec!["punah".into(), "di".into(), "alam".into()];
+/// assert_eq!(merge_phrases(&input), vec!["punah-di-alam".to_string()]);
+/// ```
 fn merge_phrases(tokens: &[String]) -> Vec<String> {
-    let mut merged = Vec::with_capacity(tokens.len());
-    let mut index = 0;
+    let Some((head, tail)) = tokens.split_first() else {
+        return Vec::new();
+    };
 
-    while index < tokens.len() {
-        let mut best: Option<(usize, &str)> = None;
-
-        for (phrase, canonical) in PHRASES {
-            if index + phrase.len() > tokens.len() {
-                continue;
-            }
-            let matches = phrase
-                .iter()
-                .enumerate()
-                .all(|(offset, word)| tokens[index + offset].eq_ignore_ascii_case(word));
-            if matches && best.map_or(true, |(len, _)| phrase.len() > len) {
-                best = Some((phrase.len(), canonical));
-            }
-        }
-
-        match best {
-            Some((len, canonical)) => {
-                merged.push(canonical.to_string());
-                index += len;
-            }
-            None => {
-                merged.push(tokens[index].clone());
-                index += 1;
-            }
-        }
+    match vocabulary()
+        .phrases
+        .iter()
+        .filter(|rule| starts_with_phrase(tokens, &rule.words))
+        .max_by_key(|rule| rule.words.len())
+    {
+        Some(rule) => once(rule.token.clone())
+            .chain(merge_phrases(&tokens[rule.words.len()..]))
+            .collect(),
+        None => once(head.clone()).chain(merge_phrases(tail)).collect(),
     }
-
-    merged
 }
 
-/// Applies a single classified token to the `QueryFilters` accumulator.
-fn apply_classification(mut filters: QueryFilters, kind: TokenKind) -> QueryFilters {
-    match kind {
-        TokenKind::Iucn(code) => filters.iucn = Some(code),
-        TokenKind::P106(status) => filters.p106 = Some(status),
-        TokenKind::SpeciesType(st) => filters.species_type = Some(st),
-        TokenKind::Cites(cites) => filters.cites = Some(cites),
-        TokenKind::KingdomId(id) => filters.kingdom_id = Some(id),
-        TokenKind::ClassId(id) => filters.class_id = Some(id),
-        TokenKind::Kingdom(k) => filters.kingdom = Some(k),
-        TokenKind::Class(c) => filters.class = Some(c),
-        TokenKind::Order(o) => filters.order = Some(o),
-        TokenKind::Family(f) => filters.family = Some(f),
-        TokenKind::Genus(g) => filters.genus = Some(g),
-        TokenKind::IsVerified(verified) => filters.is_verified = Some(verified),
-        TokenKind::FreeText(word) => filters.free_text.push(word),
+/// Purely combines two [`QueryFilters`] structs (monoid fold step).
+///
+/// Concatenates `free_text` vectors without mutation and overlays optional
+/// structured constraints so later tokens override earlier ones.
+///
+/// # Arguments
+///
+/// * `base` - Accumulated [`QueryFilters`] from earlier tokens.
+/// * `next` - Single-token [`QueryFilters`] produced by [`classify_token`].
+///
+/// # Returns
+///
+/// A new [`QueryFilters`] combining `base` and `next`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let a = QueryFilters { class: Some("Mammalia".into()), ..Default::default() };
+/// let b = QueryFilters { iucn: Some(IucnStatus::Cr), ..Default::default() };
+/// let merged = merge_filters(a, b);
+/// assert_eq!(merged.class.as_deref(), Some("Mammalia"));
+/// assert_eq!(merged.iucn, Some(IucnStatus::Cr));
+/// ```
+fn merge_filters(base: QueryFilters, next: QueryFilters) -> QueryFilters {
+    QueryFilters {
+        free_text: base.free_text.into_iter().chain(next.free_text).collect(),
+        kingdom_id: next.kingdom_id.or(base.kingdom_id),
+        class_id: next.class_id.or(base.class_id),
+        kingdom: next.kingdom.or(base.kingdom),
+        class: next.class.or(base.class),
+        order: next.order.or(base.order),
+        family: next.family.or(base.family),
+        genus: next.genus.or(base.genus),
+        iucn: next.iucn.or(base.iucn),
+        cites: next.cites.or(base.cites),
+        p106: next.p106.or(base.p106),
+        species_type: next.species_type.or(base.species_type),
+        is_verified: next.is_verified.or(base.is_verified),
     }
-    filters
 }
 
-/// Removes punctuation attached to a token while keeping the characters that
-/// carry meaning: `:` separates a prefix from its value (`iucn:cr`), `-` joins
-/// the words of a known phrase (`hampir-terancam`), and `_` appears in prefix
-/// names and vocabulary (`kingdom_id`, `tidak_dilindungi`).
+/// Strips punctuation attached to a token, keeping semantic characters (`:`, `-`, `_`).
+///
+/// # Arguments
+///
+/// * `token` - Raw whitespace-delimited token.
+///
+/// # Returns
+///
+/// Cleaned token string ready for phrase merging and classification.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(clean_token("mamalia,"), "mamalia");
+/// assert_eq!(clean_token("iucn:cr!"), "iucn:cr");
+/// ```
 fn clean_token(token: &str) -> String {
     token
         .chars()
@@ -414,51 +560,41 @@ fn clean_token(token: &str) -> String {
 
 /// Extracts structured query filters from a slice of tokens.
 ///
-/// Punctuation is stripped from each token first, then known multi-word phrases
-/// (e.g. `hampir terancam`, `punah di alam`) are merged into one token before
-/// classification, so `mamalia, kritis` parses exactly like `mamalia kritis`.
+/// Strips punctuation, merges known multi-word phrases (e.g. `hampir terancam`,
+/// `tidak dilindungi`, `punah di alam`), classifies every token into a
+/// [`QueryFilters`] struct, and folds them purely with `merge_filters`.
+///
+/// # Arguments
+///
+/// * `tokens` - Slice of tokenized query words.
+///
+/// # Returns
+///
+/// A populated [`QueryFilters`] struct.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let tokens = vec!["mamalia".into(), "kritis".into()];
+/// let filters = extract_filters(&tokens);
+/// assert_eq!(filters.iucn, Some(IucnStatus::Cr));
+/// ```
 pub fn extract_filters(tokens: &[String]) -> QueryFilters {
     let cleaned_tokens: Vec<String> = tokens
         .iter()
         .map(|token| clean_token(token))
         .filter(|token| !token.is_empty())
         .collect();
-    let merged_tokens = merge_phrases(&cleaned_tokens);
-    let final_state = merged_tokens
+
+    merge_phrases(&cleaned_tokens)
         .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .fold(ParseState::default(), |mut state, token| {
-            if state.pending_negation {
-                if token.eq_ignore_ascii_case("dilindungi") {
-                    state.filters.p106 = Some("Tidak Dilindungi".to_string());
-                    state.pending_negation = false;
-                    return state;
-                }
-                // Flush pending negation as free text if the following token is not "dilindungi"
-                state.filters.free_text.push("tidak".to_string());
-                state.pending_negation = false;
-            }
-
-            if token.eq_ignore_ascii_case("tidak") {
-                state.pending_negation = true;
-                state
-            } else {
-                let kind = classify_token(token);
-                state.filters = apply_classification(state.filters, kind);
-                state
-            }
-        });
-
-    let mut filters = final_state.filters;
-    if final_state.pending_negation {
-        filters.free_text.push("tidak".to_string());
-    }
-
-    filters
+        .map(|token| token.trim())
+        .filter(|token| !token.is_empty())
+        .map(classify_token)
+        .fold(QueryFilters::default(), merge_filters)
 }
 
-/// Parses a natural-language or structured raw query string into structured [`QueryFilters`].
+/// Parses a natural-language or structured raw query string into [`QueryFilters`].
 ///
 /// # Arguments
 ///
@@ -470,10 +606,13 @@ pub fn extract_filters(tokens: &[String]) -> QueryFilters {
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```
+/// use species_search::{parse_query, IucnStatus};
+///
 /// let filters = parse_query("mamalia kritis bekantan");
 /// assert_eq!(filters.class, Some("Mammalia".to_string()));
-/// assert_eq!(filters.iucn, Some("CR".to_string()));
+/// assert_eq!(filters.iucn, Some(IucnStatus::Cr));
+/// assert_eq!(filters.free_text, vec!["bekantan".to_string()]);
 /// ```
 pub fn parse_query(raw_query: &str) -> QueryFilters {
     let normalized = kalimantanbio_shared::text::normalize_text(raw_query);
@@ -490,7 +629,7 @@ mod tests {
         let tokens = vec!["bekantan".to_string(), "cr".to_string()];
         let filters = extract_filters(&tokens);
 
-        assert_eq!(filters.iucn, Some("CR".to_string()));
+        assert_eq!(filters.iucn, Some(IucnStatus::Cr));
         assert_eq!(filters.free_text, vec!["bekantan".to_string()]);
     }
 
@@ -499,8 +638,32 @@ mod tests {
         let tokens = vec!["iucn:vu".to_string(), "kucing".to_string()];
         let filters = extract_filters(&tokens);
 
-        assert_eq!(filters.iucn, Some("VU".to_string()));
+        assert_eq!(filters.iucn, Some(IucnStatus::Vu));
         assert_eq!(filters.free_text, vec!["kucing".to_string()]);
+    }
+
+    #[test]
+    fn test_invalid_codes_do_not_invent_filters() {
+        let f_iucn = parse_query("iucn:zz");
+        assert_eq!(f_iucn.iucn, None);
+        assert_eq!(f_iucn.free_text, vec!["iucn:zz".to_string()]);
+
+        let f_cites = parse_query("cites:banana");
+        assert_eq!(f_cites.cites, None);
+        assert_eq!(f_cites.free_text, vec!["cites:banana".to_string()]);
+
+        let f_type = parse_query("type:randomword");
+        assert_eq!(f_type.species_type, None);
+
+        let f_p106 = parse_query("p106:banana");
+        assert_eq!(f_p106.p106, None);
+
+        let f_neg = parse_query("tidak orangutan");
+        assert_eq!(f_neg.p106, None);
+        assert_eq!(
+            f_neg.free_text,
+            vec!["tidak".to_string(), "orangutan".to_string()]
+        );
     }
 
     #[test]
@@ -508,7 +671,7 @@ mod tests {
         let tokens = vec!["orangutan".to_string(), "kritis".to_string()];
         let filters = extract_filters(&tokens);
 
-        assert_eq!(filters.iucn, Some("CR".to_string()));
+        assert_eq!(filters.iucn, Some(IucnStatus::Cr));
         assert_eq!(filters.free_text, vec!["orangutan".to_string()]);
     }
 
@@ -517,7 +680,7 @@ mod tests {
         let tokens = vec!["orangutan".to_string(), "dilindungi".to_string()];
         let filters = extract_filters(&tokens);
 
-        assert_eq!(filters.p106, Some("Dilindungi".to_string()));
+        assert_eq!(filters.p106, Some(ProtectionStatus::Dilindungi));
         assert_eq!(filters.free_text, vec!["orangutan".to_string()]);
     }
 
@@ -527,18 +690,18 @@ mod tests {
         let filters = extract_filters(&tokens);
 
         assert_eq!(filters.class, Some("Mammalia".to_string()));
-        assert_eq!(filters.p106, Some("Dilindungi".to_string()));
+        assert_eq!(filters.p106, Some(ProtectionStatus::Dilindungi));
         assert!(filters.free_text.is_empty());
     }
 
     #[test]
     fn test_extract_kingdom_tumbuhan_dan_hewan() {
         let filters_tumbuhan = parse_query("tumbuhan langka");
-        assert_eq!(filters_tumbuhan.kingdom, Some("Plantae".to_string()));
+        assert_eq!(filters_tumbuhan.kingdom, Some(Kingdom::Plantae));
         assert_eq!(filters_tumbuhan.free_text, vec!["langka".to_string()]);
 
         let filters_hewan = parse_query("kategori:hewan bekantan");
-        assert_eq!(filters_hewan.kingdom, Some("Animalia".to_string()));
+        assert_eq!(filters_hewan.kingdom, Some(Kingdom::Animalia));
         assert_eq!(filters_hewan.free_text, vec!["bekantan".to_string()]);
     }
 
@@ -546,11 +709,11 @@ mod tests {
     fn test_extract_multilang_burung_reptil() {
         let filters_burung = parse_query("burung endemik");
         assert_eq!(filters_burung.class, Some("Aves".to_string()));
-        assert_eq!(filters_burung.species_type, Some("Endemic".to_string()));
+        assert_eq!(filters_burung.species_type, Some(SpeciesOrigin::Endemic));
 
         let filters_reptil = parse_query("reptil kritis");
         assert_eq!(filters_reptil.class, Some("Reptilia".to_string()));
-        assert_eq!(filters_reptil.iucn, Some("CR".to_string()));
+        assert_eq!(filters_reptil.iucn, Some(IucnStatus::Cr));
     }
 
     #[test]
@@ -563,7 +726,7 @@ mod tests {
         let filters = extract_filters(&tokens);
 
         assert_eq!(filters.class, Some("Aves".to_string()));
-        assert_eq!(filters.p106, Some("Tidak Dilindungi".to_string()));
+        assert_eq!(filters.p106, Some(ProtectionStatus::TidakDilindungi));
         assert!(filters.free_text.is_empty());
     }
 
@@ -571,12 +734,12 @@ mod tests {
     fn test_extract_species_type_endemik_and_asli() {
         let tokens_endemik = vec!["endemik".to_string(), "kalimantan".to_string()];
         let filters_endemik = extract_filters(&tokens_endemik);
-        assert_eq!(filters_endemik.species_type, Some("Endemic".to_string()));
+        assert_eq!(filters_endemik.species_type, Some(SpeciesOrigin::Endemic));
         assert_eq!(filters_endemik.free_text, vec!["kalimantan".to_string()]);
 
         let tokens_asli = vec!["asli".to_string(), "borneo".to_string()];
         let filters_asli = extract_filters(&tokens_asli);
-        assert_eq!(filters_asli.species_type, Some("Native".to_string()));
+        assert_eq!(filters_asli.species_type, Some(SpeciesOrigin::Native));
         assert_eq!(filters_asli.free_text, vec!["borneo".to_string()]);
     }
 
@@ -595,9 +758,9 @@ mod tests {
             filters.free_text,
             vec!["pongo".to_string(), "pygmaeus".to_string()]
         );
-        assert_eq!(filters.iucn, Some("CR".to_string()));
-        assert_eq!(filters.p106, Some("Dilindungi".to_string()));
-        assert_eq!(filters.species_type, Some("Endemic".to_string()));
+        assert_eq!(filters.iucn, Some(IucnStatus::Cr));
+        assert_eq!(filters.p106, Some(ProtectionStatus::Dilindungi));
+        assert_eq!(filters.species_type, Some(SpeciesOrigin::Endemic));
     }
 
     #[test]
@@ -610,7 +773,7 @@ mod tests {
         ];
         let filters = extract_filters(&tokens);
 
-        assert_eq!(filters.cites, Some("Appendix I".to_string()));
+        assert_eq!(filters.cites, Some(CitesAppendix::AppendixI));
         assert_eq!(filters.kingdom_id, Some(1));
         assert_eq!(filters.class_id, Some(3));
         assert_eq!(filters.is_verified, Some(true));
@@ -640,43 +803,49 @@ mod tests {
         let plain = parse_query("mamalia kritis");
         assert_eq!(punctuated, plain);
         assert_eq!(punctuated.class, Some("Mammalia".to_string()));
-        assert_eq!(punctuated.iucn, Some("CR".to_string()));
+        assert_eq!(punctuated.iucn, Some(IucnStatus::Cr));
 
-        assert_eq!(parse_query("iucn:cr,").iucn, Some("CR".to_string()));
-        assert_eq!(parse_query("orangutan!").free_text, vec!["orangutan".to_string()]);
-        assert_eq!(parse_query("\"orangutan\"").free_text, vec!["orangutan".to_string()]);
+        assert_eq!(parse_query("iucn:cr,").iucn, Some(IucnStatus::Cr));
+        assert_eq!(
+            parse_query("orangutan!").free_text,
+            vec!["orangutan".to_string()]
+        );
+        assert_eq!(
+            parse_query("\"orangutan\"").free_text,
+            vec!["orangutan".to_string()]
+        );
     }
 
     #[test]
     fn test_punctuation_does_not_break_phrases() {
         assert_eq!(
             parse_query("hampir terancam,").iucn,
-            Some("NT".to_string())
+            Some(IucnStatus::Nt)
         );
         assert_eq!(
             parse_query("punah di alam!").iucn,
-            Some("EW".to_string())
+            Some(IucnStatus::Ew)
         );
     }
 
     #[test]
     fn test_multiword_iucn_phrases() {
-        assert_eq!(parse_query("hampir terancam").iucn, Some("NT".to_string()));
-        assert_eq!(parse_query("risiko rendah").iucn, Some("LC".to_string()));
-        assert_eq!(parse_query("kurang data").iucn, Some("DD".to_string()));
-        assert_eq!(parse_query("near threatened").iucn, Some("NT".to_string()));
-        assert_eq!(parse_query("least concern").iucn, Some("LC".to_string()));
-        assert_eq!(parse_query("data deficient").iucn, Some("DD".to_string()));
+        assert_eq!(parse_query("hampir terancam").iucn, Some(IucnStatus::Nt));
+        assert_eq!(parse_query("risiko rendah").iucn, Some(IucnStatus::Lc));
+        assert_eq!(parse_query("kurang data").iucn, Some(IucnStatus::Dd));
+        assert_eq!(parse_query("near threatened").iucn, Some(IucnStatus::Nt));
+        assert_eq!(parse_query("least concern").iucn, Some(IucnStatus::Lc));
+        assert_eq!(parse_query("data deficient").iucn, Some(IucnStatus::Dd));
     }
 
     #[test]
     fn test_extinct_in_the_wild_is_not_extinct() {
         let filters = parse_query("punah di alam");
-        assert_eq!(filters.iucn, Some("EW".to_string()));
+        assert_eq!(filters.iucn, Some(IucnStatus::Ew));
         assert!(filters.free_text.is_empty());
 
         let english = parse_query("extinct in the wild");
-        assert_eq!(english.iucn, Some("EW".to_string()));
+        assert_eq!(english.iucn, Some(IucnStatus::Ew));
         assert!(english.free_text.is_empty());
     }
 
@@ -701,7 +870,7 @@ mod tests {
     #[test]
     fn test_status_prefix_falls_back_to_protection() {
         let filters = parse_query("status:dilindungi");
-        assert_eq!(filters.p106, Some("Dilindungi".to_string()));
+        assert_eq!(filters.p106, Some(ProtectionStatus::Dilindungi));
         assert_eq!(filters.iucn, None);
     }
 
@@ -713,4 +882,3 @@ mod tests {
         assert_eq!(filters.free_text, vec!["hutan".to_string()]);
     }
 }
-

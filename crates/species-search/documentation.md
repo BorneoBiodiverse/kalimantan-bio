@@ -7,10 +7,10 @@ Dokumen ini mencatat seluruh arsitektur yang telah dirancang untuk Modul 1, pera
 ## 1. Ringkasan & Status Proyek Saat Ini
 
 - **Crate**: `crates/species-search`
-- **Cabang Git Aktif**: `module1/feat/intelligent-species-search`
-- **Status Saat Ini**: **Interface Scaffold Selesai (100% Kompilasi Lulus)**
-- Seluruh file modul telah dibuat dan didaftarkan di root [`src/lib.rs`](src/lib.rs).
-- Setiap fungsi publik dan tipe data telah dilengkapi dokumentasi Rustdoc lengkap dengan tag `rust,ignore` sehingga `cargo test` dan `cargo doc` tetap hijau tanpa error.
+- **Cabang Git Aktif**: `module1/fix/revisian-modul-1`
+- **Status Saat Ini**: **Implementasi Pure Functional & Revisi Audit Selesai**
+- Seluruh file modul (`types.rs`, `vocab.rs`, `parser.rs`, `filter.rs`, `scoring.rs`, `recommendation.rs`, `lib.rs`) menggunakan *pure functional pipelines*, domain enum bertipe kuat, serta kamus statis eksternal `config/vocabulary.json`.
+- Sumber data runtime berasal dari PostgreSQL (`kalimantanbio_shared::db`), sedangkan unit & integration test memakai in-memory `SpeciesBuilder` tanpa file JSON database.
 
 ---
 
@@ -32,16 +32,14 @@ Pekerjaan Modul 1 dipecah menjadi 5 bagian terpisah untuk mencegah *merge confli
 ## 3. Penjelasan Teknis Tiap Komponen
 
 ### A. Kontrak Data Bersama: `src/types.rs`
-- **`QueryFilters`**: Wadah untuk menyimpan kriteria filter. Menggunakan `Option<T>` (`Some` / `None`) untuk field opsional (seperti status IUCN, taksonomi, perlindungan P.106) dan `Vec<String>` untuk kata kunci teks bebas.
+- **Domain Enums**: `IucnStatus`, `CitesAppendix`, `ProtectionStatus` (mendukung `"Tidak Dilindungi"` dan nilai DB `"Bebas"`), `SpeciesOrigin`, dan `Kingdom` dengan `FromStr`, `Display`, serta `#[serde(rename = ...)]`.
+- **`QueryFilters`**: Wadah untuk menyimpan kriteria filter. Menggunakan `Option<T>` dengan domain enum untuk atribut tertutup, `Option<String>` untuk rank taksonomi terbuka dari DB (`class`, `order`, `family`, `genus`), serta `Vec<String>` untuk kata kunci teks bebas.
 - **`ScoringWeights`**: Menentukan persentase pengaruh tiap kriteria (50% kecocokan teks, 30% taksonomi, 20% status konservasi).
 
-### B. Tahap 1: `src/parser.rs` (Anggota 1)
-- Fungsi utama: `pub(crate) fn extract_filters(tokens: &[String]) -> QueryFilters`
-- Mengenali token khusus:
-  - Kode IUCN: `"cr"`, `"en"`, `"vu"`, `"nt"`, `"lc"`, `"dd"`, atau awalan `iucn:...`.
-  - Tipe spesies: `"endemik"` / `"endemic"`, `"asli"` / `"native"`.
-  - Status perlindungan: `"dilindungi"`.
-  - Kata lainnya otomatis dimasukkan ke `free_text`.
+### B. Tahap 1: `src/parser.rs` & `config/vocabulary.json`
+- Fungsi utama: `pub fn extract_filters(tokens: &[String]) -> QueryFilters` dan `pub fn parse_query(raw_query: &str) -> QueryFilters`
+- Kamus sinonim multi-bahasa, alias prefix (`kelas:`, `status:`, `perlindungan:`, dll.), dan frasa multi-kata dimuat sekali dari `config/vocabulary.json` (`OnceLock`).
+- Menggunakan `struct QueryFilters` langsung dengan *monoid fold* (`merge_filters`) dan domain enum di dalamnya, serta rekursi/iterator murni tanpa `mut`, `while`, atau `for`.
 
 ### C. Tahap 2: `src/filter.rs` (Anggota 2)
 - Fungsi utama: `pub(crate) fn filter_species<'a>(species_list: &'a [Species], filters: &QueryFilters) -> Vec<&'a Species>`
@@ -75,7 +73,7 @@ mod tests {
         let tokens = vec!["bekantan".to_string(), "cr".to_string()];
         let filters = extract_filters(&tokens);
 
-        assert_eq!(filters.iucn, Some("CR".to_string()));
+        assert_eq!(filters.iucn, Some(IucnStatus::Cr));
         assert_eq!(filters.free_text, vec!["bekantan".to_string()]);
     }
 }
@@ -99,8 +97,10 @@ mod tests {
         let species_b = dummy_species("Bekantan", "EN");
         let list = vec![species_a, species_b];
 
-        let mut filters = QueryFilters::default();
-        filters.iucn = Some("CR".to_string());
+        let filters = QueryFilters {
+            iucn: Some(IucnStatus::Cr),
+            ..QueryFilters::default()
+        };
 
         let result = filter_species(&list, &filters);
         assert_eq!(result.len(), 1);
@@ -111,9 +111,8 @@ mod tests {
 
 ---
 
-### Level 2: Pengujian Integrasi Alur Utama (Tugas Lead / Tahap 5)
-Ketika seluruh anggota telah menyelesaikan kodenya, Lead akan menguji fungsi `search` menggunakan dataset riil di:
-[`crates/shared/fixtures/species.json`](../shared/fixtures/species.json).
+### Level 2: Pengujian Integrasi Alur Utama (Tahap 5)
+Pengujian integrasi di `tests/search_tests.rs` menggunakan builder in-memory [`tests/common/mod.rs`](tests/common/mod.rs) (`SpeciesBuilder::new(...)`) tanpa membaca file JSON database. Di `api-server`, data spesies diambil dari PostgreSQL melalui `kalimantanbio_shared::db::fetch_all_species`.
 
 **Skenario Pengujian yang Wajib Lulus:**
 1. **Pencarian Nama Umum**: Query `"orangutan"` harus mengembalikan spesies Orangutan Kalimantan di peringkat nomor 1.

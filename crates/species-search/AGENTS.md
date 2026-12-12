@@ -81,23 +81,28 @@ cargo test -p species-search
 
 ---
 
-## Module-Specific Types (from planning §2.3)
+## Module-Specific Types (`src/types.rs`)
 
 ```rust
-#[derive(Debug, Clone, Default)]
-struct QueryFilters {
-    free_text: Vec<String>,
-    kingdom_id: Option<u64>,
-    class_id: Option<u64>,
-    iucn: Option<String>,
-    cites: Option<String>,
-    species_type: Option<String>,
-    is_verified: Option<bool>,
-    sort: Option<String>,
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QueryFilters {
+    pub free_text: Vec<String>,
+    pub kingdom_id: Option<u64>,
+    pub class_id: Option<u64>,
+    pub kingdom: Option<Kingdom>,
+    pub class: Option<String>,
+    pub order: Option<String>,
+    pub family: Option<String>,
+    pub genus: Option<String>,
+    pub iucn: Option<IucnStatus>,
+    pub cites: Option<CitesAppendix>,
+    pub p106: Option<ProtectionStatus>,
+    pub species_type: Option<SpeciesOrigin>,
+    pub is_verified: Option<bool>,
 }
 ```
 
-(Internal only — not exported unless needed by other modules)
+Closed vocabularies (`IucnStatus`, `CitesAppendix`, `ProtectionStatus`, `SpeciesOrigin`, `Kingdom`) are typed enums; open taxonomic ranks (`class`, `order`, `family`, `genus`) remain `String` because they come from PostgreSQL. Static query aliases and phrases live in `config/vocabulary.json` (`OnceLock`-cached).
 
 ---
 
@@ -129,11 +134,8 @@ cargo clippy -p species-search
 
 ---
 
-## Stub Convention
+## Implementation Notes
 
-```rust
-todo!("species-search phase 5: search")
-todo!("species-search phase 4: recommend_related_queries")
-```
-
-Signatures must match planning §17.2 exactly.
+- Pure functional core: no `mut`, `while`, or imperative `for ... in` loops in `src/`.
+- Tests use the in-memory `SpeciesBuilder` in `tests/common/mod.rs` (never JSON species fixtures).
+- Live `api-server` loads species from PostgreSQL via `kalimantanbio_shared::db::fetch_all_species`.
