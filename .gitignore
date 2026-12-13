@@ -14,3 +14,6 @@ DATABASE_URL
 .DS_Store
 # Relationship revision log (api-server runtime state)
 relationship_revisions.json
+
+# Local audit notes (not part of the deliverable)
+crates/species-search/AUDIT_REVISI.md
