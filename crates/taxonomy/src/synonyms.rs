@@ -93,6 +93,56 @@ pub fn resolve_scientific_name(
     })
 }
 
+/// Returns a small built-in dummy synonym dataset aligned with the shared fixtures.
+///
+/// Intended as explicit development/demo input until a production synonym table
+/// or external nomenclature file is configured.
+///
+/// # Returns
+///
+/// A vector of sample [`SynonymRecord`] entries.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let dummy = dummy_synonym_records();
+/// let resolved = resolve_scientific_name("Simia pygmaeus", &species, &dummy);
+/// ```
+pub fn dummy_synonym_records() -> Vec<SynonymRecord> {
+    vec![
+        SynonymRecord {
+            synonym_name: "Simia pygmaeus".to_string(),
+            accepted_name: "Pongo pygmaeus".to_string(),
+            source_note: Some("Linnaeus, 1760 (dummy fixture)".to_string()),
+        },
+        SynonymRecord {
+            synonym_name: "Simia satyrus".to_string(),
+            accepted_name: "Pongo pygmaeus".to_string(),
+            source_note: Some("Historical synonym (dummy fixture)".to_string()),
+        },
+        SynonymRecord {
+            synonym_name: "Pongo pygmaeus abelii".to_string(),
+            accepted_name: "Pongo abelii".to_string(),
+            source_note: Some("Former subspecies rank (dummy fixture)".to_string()),
+        },
+        SynonymRecord {
+            synonym_name: "Felis tigris".to_string(),
+            accepted_name: "Panthera tigris".to_string(),
+            source_note: Some("Linnaeus, 1758 (dummy fixture)".to_string()),
+        },
+        SynonymRecord {
+            synonym_name: "Neofelis nebulosa diardi".to_string(),
+            accepted_name: "Neofelis diardi".to_string(),
+            source_note: Some("Former subspecies rank (dummy fixture)".to_string()),
+        },
+        SynonymRecord {
+            synonym_name: "Rafflesia titan".to_string(),
+            accepted_name: "Rafflesia arnoldii".to_string(),
+            source_note: Some("Historical synonym (dummy fixture)".to_string()),
+        },
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,27 +182,6 @@ mod tests {
             created_at: String::new(),
             updated_at: String::new(),
         }
-    }
-
-    /// Sample synonym mappings for the tests below.
-    fn dummy_synonym_records() -> Vec<SynonymRecord> {
-        vec![
-            SynonymRecord {
-                synonym_name: "Simia pygmaeus".to_string(),
-                accepted_name: "Pongo pygmaeus".to_string(),
-                source_note: Some("Linnaeus, 1760 (dummy fixture)".to_string()),
-            },
-            SynonymRecord {
-                synonym_name: "Simia satyrus".to_string(),
-                accepted_name: "Pongo pygmaeus".to_string(),
-                source_note: Some("Historical synonym (dummy fixture)".to_string()),
-            },
-            SynonymRecord {
-                synonym_name: "Pongo pygmaeus abelii".to_string(),
-                accepted_name: "Pongo abelii".to_string(),
-                source_note: Some("Former subspecies rank (dummy fixture)".to_string()),
-            },
-        ]
     }
 
     #[test]

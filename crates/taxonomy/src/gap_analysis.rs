@@ -8,7 +8,7 @@
 //! - Document: `Planning_Modul_3_Taxonomy.md` §7 (Tahap 4 — Coverage & Gap Analysis)
 //! - PIC: Anggota 4 — Analisis coverage dan gap (wisnu - 11241063)
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kalimantanbio_shared::collections::set_difference;
 use kalimantanbio_shared::core::{Species, TaxonomicRank};
@@ -196,25 +196,23 @@ pub fn analyze_taxonomic_gap(
     our_genera: &HashSet<String>,
     reference_genera: &HashSet<String>,
 ) -> GapReport {
-    // Pasangan (kunci ternormalisasi, ejaan referensi). BTreeSet mengurutkan pasangan
-    // menurut kunci lalu ejaan, jadi ejaan pertama per kunci adalah yang terkecil secara abjad.
-    let reference_pairs: Vec<(String, &str)> = reference_genera
+    // Ejaan dari referensi, satu entri per kunci ternormalisasi. Diurutkan dulu agar
+    // pilihan ejaan tetap deterministik bila checklist mengulang genus dengan huruf berbeda.
+    let mut reference_names: Vec<&str> = reference_genera
         .iter()
         .map(|genus| genus.trim())
         .filter(|genus| !genus.is_empty())
-        .map(|genus| (normalize_genus(genus), genus))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
         .collect();
-
-    // Satu entri per kunci: ambil ejaan pertama dari setiap kelompok kunci yang sama.
-    let spelling_of: HashMap<String, &str> = reference_pairs
-        .chunk_by(|a, b| a.0 == b.0)
-        .map(|group| (group[0].0.clone(), group[0].1))
-        .collect();
+    reference_names.sort_unstable();
+    let spelling_of: BTreeMap<String, &str> =
+        reference_names
+            .into_iter()
+            .fold(BTreeMap::new(), |mut acc, name| {
+                acc.entry(normalize_genus(name)).or_insert(name);
+                acc
+            });
 
     let reference_keys: HashSet<String> = spelling_of.keys().cloned().collect();
-    // ... sisanya tidak berubah
     let our_keys: HashSet<String> = our_genera
         .iter()
         .map(|genus| normalize_genus(genus))
@@ -324,23 +322,14 @@ pub fn find_underrepresented_taxa(
         parent_id: known_id(sp.taxonomy.family_id),
     });
 
-    // Urutkan tanpa `mut`: BTreeMap selalu menyimpan isi menurut urutan kunci.
-    families
-        .into_iter()
-        .chain(genera)
-        .enumerate()
-        .map(|(index, entry)| {
-            let key = (
-                entry.species_count,
-                entry.taxon.name.clone(),
-                entry.taxon.id.0,
-                index,
-            );
-            (key, entry)
-        })
-        .collect::<BTreeMap<_, _>>()
-        .into_values()
-        .collect()
+    let mut combined: Vec<UnderrepresentedTaxon> = families.into_iter().chain(genera).collect();
+    combined.sort_by(|a, b| {
+        a.species_count
+            .cmp(&b.species_count)
+            .then_with(|| a.taxon.name.cmp(&b.taxon.name))
+            .then_with(|| a.taxon.id.0.cmp(&b.taxon.id.0))
+    });
+    combined
 }
 
 /// Wraps a raw identifier, treating `0` as "unknown".
