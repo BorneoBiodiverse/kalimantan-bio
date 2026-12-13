@@ -1,20 +1,20 @@
-//! CLI binary exposing `species_search::parse_query` as JSON over stdout.
+//! Biner CLI yang menjalankan `species_search::parse_query` dan mencetak hasilnya sebagai JSON ke stdout.
 
 use std::env;
 use std::io;
 
-/// Reads a search query from CLI arguments (or stdin if empty) and prints the
-/// parsed [`species_search::QueryFilters`] JSON to stdout.
+/// Membaca kueri pencarian dari argumen CLI (atau stdin jika argumen kosong) lalu
+/// mencetak hasil [`species_search::QueryFilters`] berformat JSON ke stdout.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * None (reads `std::env::args()` or `std::io::stdin()`).
+/// * Tidak ada parameter fungsi (membaca `std::env::args()` atau `std::io::stdin()`).
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Unit `()`; exits with status code `1` on serialization errors.
+/// Unit `()`; keluar dengan kode status `1` jika serialisasi JSON gagal.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let filters = species_search::parse_query("mamalia kritis tidak dilindungi");

@@ -1,16 +1,19 @@
-//! Module 1 domain types and configuration.
+//! Tipe domain dan konfigurasi untuk Modul 1 (*Intelligent Species Search*).
 //!
-//! Provides domain enumerations for closed conservation/origin/kingdom vocabularies
-//! ([`IucnStatus`], [`CitesAppendix`], [`ProtectionStatus`], [`SpeciesOrigin`], [`Kingdom`]),
-//! the structured representation of search filters ([`QueryFilters`]), and relevance
-//! scoring weights ([`ScoringWeights`]).
+//! Menyediakan enum domain untuk himpunan nilai tertutup ([`IucnStatus`],
+//! [`CitesAppendix`], [`ProtectionStatus`], [`SpeciesOrigin`], [`Kingdom`]),
+//! struktur hasil parsing kueri ([`QueryFilters`]), dan bobot penilaian relevansi
+//! ([`ScoringWeights`]).
 
 use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-/// Error returned when parsing a canonical string into a domain enum fails.
+/// Galat yang dikembalikan ketika parsing string ke enum domain gagal.
+///
+/// Dipilih `struct` (*product type*) karena satu galat perlu membawa dua informasi
+/// sekaligus secara bersamaan: nama enum tujuan (`enum_name`) dan nilai masukan mentah (`input`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseEnumError {
     enum_name: &'static str,
@@ -18,18 +21,18 @@ pub struct ParseEnumError {
 }
 
 impl ParseEnumError {
-    /// Creates a new [`ParseEnumError`] describing an unrecognized input string.
+    /// Membuat [`ParseEnumError`] baru untuk nilai masukan yang tidak dikenali.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `enum_name` - Name of the target domain enumeration.
-    /// * `input` - The unrecognized raw string value.
+    /// * `enum_name` - Nama enum domain tujuan.
+    /// * `input` - String mentah yang gagal di-parse.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`ParseEnumError`] value capturing both fields.
+    /// Nilai [`ParseEnumError`] yang menyimpan nama enum dan string masukan.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::ParseEnumError;
@@ -46,17 +49,17 @@ impl ParseEnumError {
 }
 
 impl fmt::Display for ParseEnumError {
-    /// Formats the parse error as a human-readable message.
+    /// Memformat galat parsing menjadi pesan yang mudah dibaca.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `f` - The target formatter.
+    /// * `f` - Formatter tujuan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`fmt::Result`] indicating formatting success.
+    /// [`fmt::Result`] yang menandakan keberhasilan penulisan teks.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::ParseEnumError;
@@ -71,47 +74,50 @@ impl fmt::Display for ParseEnumError {
 
 impl std::error::Error for ParseEnumError {}
 
-/// IUCN Red List conservation status categories.
+/// Kategori status konservasi IUCN Red List.
+///
+/// Dipilih `enum` (*sum type*) karena kategori IUCN bersifat tertutup (hanya 8 kode resmi),
+/// sehingga compiler menjamin *type safety* dan mencegah kode fiktif atau typo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum IucnStatus {
-    /// Critically Endangered (`CR`).
+    /// Kritis / *Critically Endangered* (`CR`).
     #[serde(rename = "CR")]
     Cr,
-    /// Endangered (`EN`).
+    /// Genting / *Endangered* (`EN`).
     #[serde(rename = "EN")]
     En,
-    /// Vulnerable (`VU`).
+    /// Rentan / *Vulnerable* (`VU`).
     #[serde(rename = "VU")]
     Vu,
-    /// Near Threatened (`NT`).
+    /// Hampir Terancam / *Near Threatened* (`NT`).
     #[serde(rename = "NT")]
     Nt,
-    /// Least Concern (`LC`).
+    /// Risiko Rendah / *Least Concern* (`LC`).
     #[serde(rename = "LC")]
     Lc,
-    /// Data Deficient (`DD`).
+    /// Kurang Data / *Data Deficient* (`DD`).
     #[serde(rename = "DD")]
     Dd,
-    /// Extinct in the Wild (`EW`).
+    /// Punah di Alam / *Extinct in the Wild* (`EW`).
     #[serde(rename = "EW")]
     Ew,
-    /// Extinct (`EX`).
+    /// Punah / *Extinct* (`EX`).
     #[serde(rename = "EX")]
     Ex,
 }
 
 impl IucnStatus {
-    /// Returns the canonical uppercase IUCN code string.
+    /// Mengembalikan kode IUCN baku dalam huruf kapital.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `self` - The IUCN status variant.
+    /// * `self` - Varian status IUCN.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A static string slice such as `"CR"` or `"EN"`.
+    /// Irisan string statis seperti `"CR"` atau `"EN"`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::IucnStatus;
@@ -133,17 +139,17 @@ impl IucnStatus {
 }
 
 impl fmt::Display for IucnStatus {
-    /// Writes the canonical IUCN code to the formatter.
+    /// Menulis kode IUCN baku ke formatter.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `f` - The target formatter.
+    /// * `f` - Formatter tujuan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`fmt::Result`] indicating formatting success.
+    /// [`fmt::Result`] yang menandakan keberhasilan penulisan teks.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::IucnStatus;
@@ -158,17 +164,17 @@ impl fmt::Display for IucnStatus {
 impl FromStr for IucnStatus {
     type Err = ParseEnumError;
 
-    /// Parses a canonical IUCN code (case-insensitive) into [`IucnStatus`].
+    /// Mem-parse kode IUCN baku (tidak peka huruf besar/kecil) menjadi [`IucnStatus`].
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `raw` - The candidate code string (e.g. `"CR"`, `"en"`).
+    /// * `raw` - String kandidat kode IUCN (mis. `"CR"`, `"en"`).
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `Ok(IucnStatus)` on a valid code, or `Err(ParseEnumError)` otherwise.
+    /// `Ok(IucnStatus)` jika kode valid, atau `Err(ParseEnumError)` jika tidak dikenali.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use std::str::FromStr;
@@ -192,7 +198,10 @@ impl FromStr for IucnStatus {
     }
 }
 
-/// CITES international trade appendix designations.
+/// Kategori lampiran perdagangan internasional CITES.
+///
+/// Dipilih `enum` (*sum type*) karena klasifikasi CITES terbatas pada 4 nilai baku,
+/// sehingga nilai bebas atau placeholder (`"-"`) tidak dapat masuk sebagai status sah.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CitesAppendix {
     /// CITES Appendix I (`Appendix I`).
@@ -204,23 +213,23 @@ pub enum CitesAppendix {
     /// CITES Appendix III (`Appendix III`).
     #[serde(rename = "Appendix III")]
     AppendixIII,
-    /// Not listed in CITES (`Not Listed`).
+    /// Tidak terdaftar dalam CITES (`Not Listed`).
     #[serde(rename = "Not Listed")]
     NotListed,
 }
 
 impl CitesAppendix {
-    /// Returns the canonical CITES appendix string stored in the database.
+    /// Mengembalikan label CITES baku yang tersimpan di database.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `self` - The CITES appendix variant.
+    /// * `self` - Varian lampiran CITES.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A static string slice such as `"Appendix I"` or `"Not Listed"`.
+    /// Irisan string statis seperti `"Appendix I"` atau `"Not Listed"`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::CitesAppendix;
@@ -238,17 +247,17 @@ impl CitesAppendix {
 }
 
 impl fmt::Display for CitesAppendix {
-    /// Writes the canonical CITES appendix string to the formatter.
+    /// Menulis label CITES baku ke formatter.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `f` - The target formatter.
+    /// * `f` - Formatter tujuan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`fmt::Result`] indicating formatting success.
+    /// [`fmt::Result`] yang menandakan keberhasilan penulisan teks.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::CitesAppendix;
@@ -263,17 +272,17 @@ impl fmt::Display for CitesAppendix {
 impl FromStr for CitesAppendix {
     type Err = ParseEnumError;
 
-    /// Parses a canonical CITES designation (case-insensitive) into [`CitesAppendix`].
+    /// Mem-parse label CITES baku (tidak peka huruf besar/kecil) menjadi [`CitesAppendix`].
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `raw` - The candidate CITES string (e.g. `"Appendix I"`, `"Not Listed"`).
+    /// * `raw` - String kandidat CITES (mis. `"Appendix I"`, `"Not Listed"`).
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `Ok(CitesAppendix)` when recognized, or `Err(ParseEnumError)` for placeholders/unknowns.
+    /// `Ok(CitesAppendix)` jika dikenali, atau `Err(ParseEnumError)` untuk placeholder/tidak dikenal.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use std::str::FromStr;
@@ -293,29 +302,32 @@ impl FromStr for CitesAppendix {
     }
 }
 
-/// Indonesian national protection status under PermenLHK P.106.
+/// Status perlindungan nasional Indonesia berdasarkan PermenLHK P.106.
+///
+/// Dipilih `enum` (*sum type*) karena status perlindungan hanya memiliki dua
+/// kemungkinan biner yang saling eksklusif (`Dilindungi` atau `TidakDilindungi`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProtectionStatus {
-    /// Nationally protected (`Dilindungi`).
+    /// Dilindungi secara nasional (`Dilindungi`).
     #[serde(rename = "Dilindungi")]
     Dilindungi,
-    /// Not nationally protected (`Tidak Dilindungi`, also stored as `"Bebas"` in DB).
+    /// Tidak dilindungi secara nasional (`Tidak Dilindungi`, di DB juga tersimpan sebagai `"Bebas"`).
     #[serde(rename = "Tidak Dilindungi")]
     TidakDilindungi,
 }
 
 impl ProtectionStatus {
-    /// Returns the canonical P.106 protection status label.
+    /// Mengembalikan label baku status perlindungan P.106.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `self` - The protection status variant.
+    /// * `self` - Varian status perlindungan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// Either `"Dilindungi"` or `"Tidak Dilindungi"`.
+    /// `"Dilindungi"` atau `"Tidak Dilindungi"`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::ProtectionStatus;
@@ -331,17 +343,17 @@ impl ProtectionStatus {
 }
 
 impl fmt::Display for ProtectionStatus {
-    /// Writes the canonical P.106 protection status to the formatter.
+    /// Menulis label baku status perlindungan P.106 ke formatter.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `f` - The target formatter.
+    /// * `f` - Formatter tujuan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`fmt::Result`] indicating formatting success.
+    /// [`fmt::Result`] yang menandakan keberhasilan penulisan teks.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::ProtectionStatus;
@@ -356,20 +368,20 @@ impl fmt::Display for ProtectionStatus {
 impl FromStr for ProtectionStatus {
     type Err = ParseEnumError;
 
-    /// Parses a canonical P.106 value into [`ProtectionStatus`].
+    /// Mem-parse nilai P.106 menjadi [`ProtectionStatus`].
     ///
-    /// Accepts both `"Tidak Dilindungi"` (canonical JSON/display form) and `"Bebas"`
-    /// (the value stored in the Django PostgreSQL `repository_species.p106` column).
+    /// Menerima bentuk baku `"Tidak Dilindungi"` sekaligus `"Bebas"` (nilai kolom
+    /// `repository_species.p106` pada PostgreSQL Django).
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `raw` - Candidate protection status string.
+    /// * `raw` - String kandidat status perlindungan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `Ok(ProtectionStatus)` on valid values, or `Err(ParseEnumError)` otherwise.
+    /// `Ok(ProtectionStatus)` jika valid, atau `Err(ParseEnumError)` jika tidak dikenali.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use std::str::FromStr;
@@ -389,35 +401,38 @@ impl FromStr for ProtectionStatus {
     }
 }
 
-/// Species geographic origin classification.
+/// Klasifikasi asal geografis spesies.
+///
+/// Dipilih `enum` (*sum type*) karena kategori asal spesies bersifat tertutup
+/// (4 nilai baku yang selaras dengan kolom `type` di PostgreSQL).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SpeciesOrigin {
-    /// Endemic to the region (`Endemic`).
+    /// Endemik wilayah tertentu (`Endemic`).
     #[serde(rename = "Endemic")]
     Endemic,
-    /// Native to the region (`Native`).
+    /// Spesies asli wilayah (`Native`).
     #[serde(rename = "Native")]
     Native,
-    /// Introduced species (`Introduced`).
+    /// Spesies introduksi (`Introduced`).
     #[serde(rename = "Introduced")]
     Introduced,
-    /// Invasive species (`Invasive`).
+    /// Spesies invasif (`Invasive`).
     #[serde(rename = "Invasive")]
     Invasive,
 }
 
 impl SpeciesOrigin {
-    /// Returns the canonical species origin string.
+    /// Mengembalikan label baku asal spesies.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `self` - The origin variant.
+    /// * `self` - Varian asal spesies.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A static string slice such as `"Endemic"` or `"Native"`.
+    /// Irisan string statis seperti `"Endemic"` atau `"Native"`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::SpeciesOrigin;
@@ -435,17 +450,17 @@ impl SpeciesOrigin {
 }
 
 impl fmt::Display for SpeciesOrigin {
-    /// Writes the canonical species origin string to the formatter.
+    /// Menulis label baku asal spesies ke formatter.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `f` - The target formatter.
+    /// * `f` - Formatter tujuan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`fmt::Result`] indicating formatting success.
+    /// [`fmt::Result`] yang menandakan keberhasilan penulisan teks.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::SpeciesOrigin;
@@ -460,17 +475,17 @@ impl fmt::Display for SpeciesOrigin {
 impl FromStr for SpeciesOrigin {
     type Err = ParseEnumError;
 
-    /// Parses a canonical origin category (case-insensitive) into [`SpeciesOrigin`].
+    /// Mem-parse kategori asal spesies (tidak peka huruf besar/kecil) menjadi [`SpeciesOrigin`].
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `raw` - Candidate origin string.
+    /// * `raw` - String kandidat asal spesies.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `Ok(SpeciesOrigin)` on a valid origin name, or `Err(ParseEnumError)` otherwise.
+    /// `Ok(SpeciesOrigin)` jika valid, atau `Err(ParseEnumError)` jika tidak dikenali.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use std::str::FromStr;
@@ -490,32 +505,35 @@ impl FromStr for SpeciesOrigin {
     }
 }
 
-/// Closed set of biological kingdoms supported by the KalimantanBio portal.
+/// Himpunan tertutup kingdom biologi yang didukung portal KalimantanBio.
+///
+/// Dipilih `enum` (*sum type*) karena portal hanya mengelola 3 kingdom tetap
+/// (`Animalia`, `Plantae`, `Fungi`), sehingga perbandingan taksonomi tingkat kingdom aman di compile-time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Kingdom {
-    /// Animals (`Animalia`).
+    /// Hewan (`Animalia`).
     #[serde(rename = "Animalia")]
     Animalia,
-    /// Plants (`Plantae`).
+    /// Tumbuhan (`Plantae`).
     #[serde(rename = "Plantae")]
     Plantae,
-    /// Fungi (`Fungi`).
+    /// Jamur (`Fungi`).
     #[serde(rename = "Fungi")]
     Fungi,
 }
 
 impl Kingdom {
-    /// Returns the canonical scientific kingdom name.
+    /// Mengembalikan nama ilmiah baku untuk kingdom.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `self` - The kingdom variant.
+    /// * `self` - Varian kingdom.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `"Animalia"`, `"Plantae"`, or `"Fungi"`.
+    /// `"Animalia"`, `"Plantae"`, atau `"Fungi"`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::Kingdom;
@@ -532,17 +550,17 @@ impl Kingdom {
 }
 
 impl fmt::Display for Kingdom {
-    /// Writes the canonical kingdom name to the formatter.
+    /// Menulis nama baku kingdom ke formatter.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `f` - The target formatter.
+    /// * `f` - Formatter tujuan.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`fmt::Result`] indicating formatting success.
+    /// [`fmt::Result`] yang menandakan keberhasilan penulisan teks.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::Kingdom;
@@ -557,17 +575,17 @@ impl fmt::Display for Kingdom {
 impl FromStr for Kingdom {
     type Err = ParseEnumError;
 
-    /// Parses a canonical kingdom name (case-insensitive) into [`Kingdom`].
+    /// Mem-parse nama kingdom baku (tidak peka huruf besar/kecil) menjadi [`Kingdom`].
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `raw` - Candidate kingdom string.
+    /// * `raw` - String kandidat nama kingdom.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `Ok(Kingdom)` when recognized, or `Err(ParseEnumError)` otherwise.
+    /// `Ok(Kingdom)` jika dikenali, atau `Err(ParseEnumError)` jika tidak valid.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use std::str::FromStr;
@@ -586,66 +604,68 @@ impl FromStr for Kingdom {
     }
 }
 
-/// Parsed criteria for filtering and scoring species records.
+/// Kriteria terstruktur hasil parsing kueri untuk tahap penyaringan dan penilaian.
 ///
-/// Created by the query parser (Stage 1) and consumed by both
-/// the multi-attribute filter (Stage 2) and the relevance scorer (Stage 3).
+/// Dipilih `struct` (*product type*) karena satu kueri pengguna dapat membawa banyak
+/// kriteria filter secara bersamaan (misalnya teks bebas, kingdom, kelas, dan status IUCN).
+/// Field taksonomi `class`–`genus` tetap memakai `Option<String>` karena himpunannya terbuka dari DB.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct QueryFilters {
-    /// Free-text keywords matched against scientific names, common names, and descriptions.
+    /// Kata kunci teks bebas untuk dicocokkan ke nama ilmiah, nama umum, dan deskripsi.
     pub free_text: Vec<String>,
-    /// Optional filter for taxonomic kingdom ID.
+    /// Filter opsional untuk ID kingdom taksonomi.
     pub kingdom_id: Option<u64>,
-    /// Optional filter for taxonomic class ID.
+    /// Filter opsional untuk ID kelas taksonomi.
     pub class_id: Option<u64>,
-    /// Optional filter for taxonomic kingdom (closed domain enum).
+    /// Filter opsional untuk kingdom taksonomi (enum domain tertutup).
     pub kingdom: Option<Kingdom>,
-    /// Optional filter for taxonomic class/category name (open set from DB).
+    /// Filter opsional untuk nama kelas/kategori taksonomi (himpunan terbuka dari DB).
     pub class: Option<String>,
-    /// Optional filter for taxonomic order name (open set from DB).
+    /// Filter opsional untuk nama ordo taksonomi (himpunan terbuka dari DB).
     pub order: Option<String>,
-    /// Optional filter for taxonomic family name (open set from DB).
+    /// Filter opsional untuk nama famili taksonomi (himpunan terbuka dari DB).
     pub family: Option<String>,
-    /// Optional filter for taxonomic genus name (open set from DB).
+    /// Filter opsional untuk nama genus taksonomi (himpunan terbuka dari DB).
     pub genus: Option<String>,
-    /// Optional IUCN Red List conservation status.
+    /// Filter opsional untuk status konservasi IUCN Red List.
     pub iucn: Option<IucnStatus>,
-    /// Optional CITES appendix designation.
+    /// Filter opsional untuk lampiran CITES.
     pub cites: Option<CitesAppendix>,
-    /// Optional Indonesian national protection status (P.106).
+    /// Filter opsional untuk status perlindungan nasional (P.106).
     pub p106: Option<ProtectionStatus>,
-    /// Optional species origin category.
+    /// Filter opsional untuk kategori asal geografis spesies.
     pub species_type: Option<SpeciesOrigin>,
-    /// Optional filter for verified species records only.
+    /// Filter opsional untuk menampilkan hanya data spesies terverifikasi.
     pub is_verified: Option<bool>,
 }
 
-/// Relative weights applied when calculating relevance scores.
+/// Bobot relatif masing-masing dimensi saat menghitung skor relevansi.
 ///
-/// Weights are normalized so that their sum equals 1.0, matching the contract
-/// required by [`kalimantanbio_shared::scoring::combine_weighted_scores`].
+/// Dipilih `struct` (*product type*) karena konfigurasi bobot selalu menggabungkan
+/// tiga komponen bersamaan yang jumlahnya bernilai `1.0` sesuai kontrak
+/// [`kalimantanbio_shared::scoring::combine_weighted_scores`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScoringWeights {
-    /// Relative weight assigned to free-text keyword match score (0.0 to 1.0).
+    /// Bobot relatif untuk skor kecocokan teks bebas (`0.0` sampai `1.0`).
     pub text_weight: f64,
-    /// Relative weight assigned to taxonomic similarity score (0.0 to 1.0).
+    /// Bobot relatif untuk skor kecocokan taksonomi (`0.0` sampai `1.0`).
     pub taxonomy_weight: f64,
-    /// Relative weight assigned to conservation status match score (0.0 to 1.0).
+    /// Bobot relatif untuk skor kecocokan status konservasi (`0.0` sampai `1.0`).
     pub conservation_weight: f64,
 }
 
 impl Default for ScoringWeights {
-    /// Creates a default weight configuration (50% text, 30% taxonomy, 20% conservation).
+    /// Membuat konfigurasi bobot bawaan (50% teks, 30% taksonomi, 20% konservasi).
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * None.
+    /// * Tidak ada.
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A [`ScoringWeights`] struct with default component weights summing to `1.0`.
+    /// Struct [`ScoringWeights`] dengan total bobot sebesar `1.0`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```
     /// use species_search::types::ScoringWeights;

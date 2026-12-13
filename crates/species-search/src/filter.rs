@@ -1,7 +1,7 @@
-//! Stage 2 — Multi-Attribute Filtering.
+//! Tahap 2 — Penyaringan Multi-Atribut (*Multi-Attribute Filtering*).
 //!
-//! Evaluates candidate species against parsed [`QueryFilters`] using composable
-//! pure predicates and shared check arrays.
+//! Mengevaluasi kandidat spesies terhadap [`QueryFilters`] menggunakan predikat
+//! murni yang terkomposisi, array pemeriksaan bersama, dan toleransi typo Levenshtein.
 
 use std::convert::identity;
 use std::iter::once;
@@ -12,21 +12,21 @@ use kalimantanbio_shared::text::normalize_text;
 
 use crate::types::QueryFilters;
 
-/// Unicode-safe case- and whitespace-normalized equality helper.
+/// Membandingkan dua teks secara aman untuk Unicode setelah normalisasi huruf kecil dan spasi.
 ///
-/// Uses [`kalimantanbio_shared::text::normalize_text`] on both sides so non-ASCII
-/// characters are lowercased consistently (unlike `eq_ignore_ascii_case`).
+/// Menggunakan [`kalimantanbio_shared::text::normalize_text`] di kedua sisi sehingga karakter
+/// non-ASCII diperlakukan konsisten (berbeda dengan `eq_ignore_ascii_case`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `a` - First text slice.
-/// * `b` - Second text slice.
+/// * `a` - Irisan teks pertama.
+/// * `b` - Irisan teks kedua.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` when both strings normalize to the same text.
+/// `true` jika kedua teks menghasilkan bentuk ternormalisasi yang sama.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(eq_text("  Mammalia ", "mammalia"));
@@ -36,19 +36,19 @@ pub(crate) fn eq_text(a: &str, b: &str) -> bool {
     normalize_text(a) == normalize_text(b)
 }
 
-/// Evaluates an optional typed enum filter against a raw string column on [`Species`].
+/// Mengevaluasi filter enum opsional terhadap kolom string mentah pada [`Species`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `filter` - Optional domain enum constraint from [`QueryFilters`].
-/// * `raw` - Raw string field from a [`Species`] record.
+/// * `filter` - Kriteria enum domain opsional dari [`QueryFilters`].
+/// * `raw` - Nilai string mentah dari kolom [`Species`].
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `None` when `filter` is `None`, `Some(true)` when `raw` parses to the same
-/// variant, or `Some(false)` otherwise.
+/// `None` jika `filter` kosong, `Some(true)` jika `raw` ter-parse ke varian yang sama,
+/// atau `Some(false)` jika tidak cocok.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(eq_enum(Some(IucnStatus::Cr), "CR"), Some(true));
@@ -63,18 +63,18 @@ fn eq_enum<T: FromStr + PartialEq>(filter: Option<T>, raw: &str) -> Option<bool>
     })
 }
 
-/// Evaluates an optional open-set string filter against a [`Species`] field.
+/// Mengevaluasi filter string opsional (himpunan terbuka) terhadap kolom [`Species`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `filter` - Optional filter text slice.
-/// * `raw` - Raw field text from [`Species`].
+/// * `filter` - Irisan teks filter opsional.
+/// * `raw` - Teks mentah pada field [`Species`].
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `None` when `filter` is `None`, otherwise `Some(eq_text(wanted, raw))`.
+/// `None` jika `filter` kosong, atau `Some(eq_text(wanted, raw))`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(eq_opt_text(Some("primates"), "Primates"), Some(true));
@@ -83,22 +83,22 @@ fn eq_opt_text(filter: Option<&str>, raw: &str) -> Option<bool> {
     filter.map(|wanted| eq_text(wanted, raw))
 }
 
-/// Evaluates every taxonomic constraint in [`QueryFilters`] against `species`.
+/// Mengevaluasi seluruh kriteria taksonomi pada [`QueryFilters`] terhadap `species`.
 ///
-/// Shared between Stage 2 filtering and Stage 3 scoring so taxonomic matching
-/// rules live in one place.
+/// Dipakai bersama oleh Tahap 2 (`filter`) dan Tahap 3 (`scoring`) agar aturan
+/// pencocokan taksonomi berada di satu tempat.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Seven optional match outcomes covering `kingdom_id`, `class_id`, `kingdom`,
-/// `class`, `order`, `family`, and `genus`.
+/// Array 7 hasil pemeriksaan opsional untuk `kingdom_id`, `class_id`, `kingdom`,
+/// `class`, `order`, `family`, dan `genus`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let checks = taxonomy_checks(&species, &filters);
@@ -118,20 +118,20 @@ pub(crate) fn taxonomy_checks(species: &Species, filters: &QueryFilters) -> [Opt
     ]
 }
 
-/// Evaluates IUCN, CITES, and P.106 constraints in [`QueryFilters`] against `species`.
+/// Mengevaluasi kriteria konservasi (IUCN, CITES, dan P.106) pada [`QueryFilters`] terhadap `species`.
 ///
-/// Shared between Stage 2 filtering and Stage 3 scoring.
+/// Dipakai bersama oleh Tahap 2 (`filter`) dan Tahap 3 (`scoring`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Three optional match outcomes for `iucn`, `cites`, and `p106`.
+/// Array 3 hasil pemeriksaan opsional untuk `iucn`, `cites`, dan `p106`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let checks = conservation_checks(&species, &filters);
@@ -145,24 +145,22 @@ pub(crate) fn conservation_checks(species: &Species, filters: &QueryFilters) -> 
     ]
 }
 
-/// Checks whether a species matches the free-text search keywords.
+/// Memeriksa apakah spesies cocok dengan kata kunci teks bebas (termasuk toleransi typo).
 ///
-/// Returns `true` if all keywords appear in the scientific name, common name,
-/// or description of the species (or if no free-text keywords were specified).
-/// A keyword also matches when it is a plausible misspelling (edit distance
-/// within the limit from [`max_edits`]) of one word in that text.
+/// Mengembalikan `true` jika seluruh kata kunci ditemukan pada nama ilmiah, nama umum,
+/// atau deskripsi spesies secara eksak/substring, atau masih dalam batas jarak edit
+/// Levenshtein ([`is_near_match`]).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` if every free-text keyword matches (exactly or within typo
-/// tolerance), `false` otherwise.
+/// `true` jika setiap kata kunci teks bebas cocok, sebaliknya `false`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(matches_free_text(&orangutan, &filters));
@@ -181,18 +179,18 @@ pub(crate) fn matches_free_text(species: &Species, filters: &QueryFilters) -> bo
     })
 }
 
-/// Checks whether a species satisfies all specified taxonomic classification filters.
+/// Memeriksa apakah spesies memenuhi seluruh filter klasifikasi taksonomi yang aktif.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` when every specified taxonomic check passes.
+/// `true` jika semua pemeriksaan taksonomi yang diisi bernilai cocok.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(matches_taxonomy(&orangutan, &filters));
@@ -204,18 +202,18 @@ pub(crate) fn matches_taxonomy(species: &Species, filters: &QueryFilters) -> boo
         .all(identity)
 }
 
-/// Checks whether a species satisfies all specified conservation status criteria.
+/// Memeriksa apakah spesies memenuhi seluruh filter status konservasi yang aktif.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` when every specified conservation check passes.
+/// `true` jika semua pemeriksaan konservasi (IUCN/CITES/P.106) yang diisi bernilai cocok.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(matches_conservation(&orangutan, &filters));
@@ -227,18 +225,18 @@ pub(crate) fn matches_conservation(species: &Species, filters: &QueryFilters) ->
         .all(identity)
 }
 
-/// Checks whether a species matches origin/type requirements (e.g. `SpeciesOrigin::Endemic`).
+/// Memeriksa apakah spesies cocok dengan filter asal geografis (mis. `SpeciesOrigin::Endemic`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` if no origin filter is active or if `species.species_type` matches.
+/// `true` jika filter asal spesies tidak diisi atau cocok dengan `species.species_type`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(matches_species_type(&orangutan, &filters));
@@ -247,18 +245,18 @@ pub(crate) fn matches_species_type(species: &Species, filters: &QueryFilters) ->
     eq_enum(filters.species_type, &species.species_type).unwrap_or(true)
 }
 
-/// Checks whether a species matches the verification flag constraint.
+/// Memeriksa apakah spesies cocok dengan filter status verifikasi data.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `filters` - Parsed query filters.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri hasil parsing.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` if `is_verified` is `None` or matches `species.is_verified`.
+/// `true` jika `is_verified` bernilai `None` atau sama dengan `species.is_verified`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(matches_verified(&orangutan, &filters));
@@ -269,7 +267,7 @@ pub(crate) fn matches_verified(species: &Species, filters: &QueryFilters) -> boo
         .is_none_or(|expected| species.is_verified == expected)
 }
 
-/// Ordered list of pure predicates composed into a single filter pass.
+/// Daftar predikat murni yang dikomposisikan menjadi satu lintasan penyaringan.
 const PREDICATES: [fn(&Species, &QueryFilters) -> bool; 5] = [
     matches_free_text,
     matches_taxonomy,
@@ -278,21 +276,23 @@ const PREDICATES: [fn(&Species, &QueryFilters) -> bool; 5] = [
     matches_verified,
 ];
 
-/// Filters a slice of species records in a single pass using composed predicates.
+/// Menyaring koleksi spesies dalam satu lintasan (*single pass*) menggunakan komposisi predikat.
 ///
-/// # Arguments
+/// Mengembalikan referensi pinjaman (`&'a Species`, *zero-copy*) tanpa menduplikasi data spesies.
 ///
-/// * `species_list` - Full species slice to filter.
-/// * `filters` - Parsed query criteria.
+/// # Argumen
 ///
-/// # Returns
+/// * `species_list` - Irisan seluruh data spesies yang akan disaring.
+/// * `filters` - Kriteria kueri hasil parsing.
 ///
-/// Vector of references to species satisfying every predicate in [`PREDICATES`].
+/// # Nilai Kembalian
 ///
-/// # Example
+/// `Vec<&'a Species>` berisi spesies yang lolos seluruh predikat pada [`PREDICATES`].
+///
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let matched = filter_species(&dataset, &filters);
+/// let cocok = filter_species(&dataset, &filters);
 /// ```
 pub(crate) fn filter_species<'a>(
     species_list: &'a [Species],
@@ -308,34 +308,17 @@ pub(crate) fn filter_species<'a>(
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Typo tolerance (Stage 2 fallback)
-//
-// Used by [`matches_free_text`] here and by Stage 3 scoring in `scoring.rs`.
-// The tolerance is deliberately conservative:
-//
-// | Panjang kata | Jarak edit maksimum |
-// |---|---|
-// | < 4 | 0 (tanpa toleransi) |
-// | 4–6 | 1 |
-// | > 6 | 2 |
-//
-// Additionally the first character must match and the length difference must
-// not exceed the limit, which keeps short/nonsense queries from matching.
-// ---------------------------------------------------------------------------
-
-/// Maximum edit distance accepted for a candidate word of this length.
+/// Menentukan batas maksimum jarak edit Levenshtein berdasarkan panjang kata kandidat.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `word` - Candidate word (already normalized/lowercase by the caller).
+/// * `word` - Kata kandidat (sudah dinormalisasi huruf kecil).
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `0` for words shorter than 4 characters, `1` for 4–6 characters, and `2`
-/// for longer words.
+/// `0` untuk kata `< 4` huruf, `1` untuk `4–6` huruf, dan `2` untuk kata `> 6` huruf.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(max_edits("tgr"), 0);
@@ -350,24 +333,24 @@ pub(crate) fn max_edits(word: &str) -> usize {
     }
 }
 
-/// Computes one Levenshtein row from the previous row.
+/// Menghitung satu baris baru pada tabel DP Levenshtein dari baris sebelumnya.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `previous` - Previous DP row (`previous[0] == row_index`).
-/// * `current` - Character of the source string being processed.
-/// * `candidate` - Characters of the target string.
-/// * `row_index` - Zero-based index of the row being produced.
+/// * `previous` - Baris DP sebelumnya (`previous[0] == row_index`).
+/// * `current` - Karakter dari string sumber yang sedang diproses.
+/// * `candidate` - Daftar karakter dari string target.
+/// * `row_index` - Indeks baris berbasis nol yang sedang dibentuk.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// The new DP row of length `candidate.len() + 1`.
+/// Baris DP baru dengan panjang `candidate.len() + 1`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let row = next_row(&[0, 1, 2], 'a', &['b', 'c'], 0);
-/// // row == [1, 1, 2]
+/// assert_eq!(row, vec![1, 1, 2]);
 /// ```
 fn next_row(previous: &[usize], current: char, candidate: &[char], row_index: usize) -> Vec<usize> {
     let cells = candidate
@@ -387,19 +370,18 @@ fn next_row(previous: &[usize], current: char, candidate: &[char], row_index: us
     once(row_index + 1).chain(cells).collect()
 }
 
-/// Computes the Levenshtein (edit) distance between two strings.
+/// Menghitung jarak edit Levenshtein antara dua string secara murni via `fold`.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `a` - Source string.
-/// * `b` - Target string.
+/// * `a` - String sumber.
+/// * `b` - String target.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Minimum number of single-character insertions, deletions, or substitutions
-/// needed to turn `a` into `b`.
+/// Jumlah minimum penyisipan, penghapusan, atau penggantian karakter untuk mengubah `a` menjadi `b`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(levenshtein("orangutn", "orangutan"), 1);
@@ -419,19 +401,21 @@ pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
         .unwrap_or(0)
 }
 
-/// Returns `true` when `input` is a plausible misspelling of `candidate`.
+/// Memeriksa apakah `input` merupakan salah ketik (*typo*) yang wajar dari `candidate`.
 ///
-/// # Arguments
+/// Mensyaratkan panjang minimal 4 huruf, karakter pertama sama, selisih panjang
+/// tidak melebihi batas, dan jarak Levenshtein berada dalam [`max_edits`].
 ///
-/// * `input` - Normalized user keyword.
-/// * `candidate` - Normalized word taken from the searchable text.
+/// # Argumen
 ///
-/// # Returns
+/// * `input` - Kata kunci pengguna yang sudah dinormalisasi.
+/// * `candidate` - Kata ternormalisasi dari teks spesies.
 ///
-/// `true` when the word is long enough, starts with the same character, has a
-/// compatible length, and stays within the edit limit from [`max_edits`].
+/// # Nilai Kembalian
 ///
-/// # Example
+/// `true` jika `input` lolos seluruh syarat toleransi typo terhadap `candidate`.
+///
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(is_near_match("orangutn", "orangutan"));

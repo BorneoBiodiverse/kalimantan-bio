@@ -1,12 +1,12 @@
 #![warn(missing_docs)]
-//! Module 1 — Intelligent Species Search.
+//! Modul 1 — Intelligent Species Search.
 //!
-//! Provides intelligent ways to discover species using natural-language queries
-//! and structured biodiversity attributes through a four-stage pure pipeline:
-//! parse, filter, score, and recommend.
+//! Menyediakan pencarian spesies berbasis kueri bahasa alami dan atribut
+//! keanekaragaman hayati terstruktur melalui empat tahap pipa murni (*pure*):
+//! parsing, filtering, scoring, dan rekomendasi.
 //!
-//! Public API: [`search`], [`recommend_related_queries`], [`parse_query`], and
-//! the typed filter domain enums exported from [`types`].
+//! API publik: [`search`], [`recommend_related_queries`], [`parse_query`], serta
+//! enum domain bertipe kuat yang diekspor dari [`types`].
 
 pub(crate) mod filter;
 pub mod parser;
@@ -33,25 +33,25 @@ use kalimantanbio_shared::{
 
 use crate::types::ScoringWeights;
 
-/// Search species by a natural-language or structured query.
+/// Mencari spesies berdasarkan kueri bahasa alami atau kueri terstruktur.
 ///
-/// Pipeline: parse -> filter -> score -> rank.
+/// Alur pipa murni: normalisasi -> tokenisasi -> parsing -> filtering -> scoring -> ranking.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `raw_query` - User query, e.g. `"orangutan kalimantan"` or `"iucn:CR"`.
-/// * `all_species` - The full species dataset.
+/// * `raw_query` - Teks kueri dari pengguna (mis. `"orangutan kalimantan"` atau `"iucn:CR"`).
+/// * `all_species` - Seluruh koleksi spesies yang akan ditelusuri.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Ranked matches as `(species, relevance_score)` pairs, highest first.
+/// Daftar pasangan `(&Species, f64)` terurut dari skor relevansi tertinggi ke terendah.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let results = search("orangutan kalimantan", &all_species);
-/// results.iter().for_each(|(species, score)| {
-///     println!("{} ({score})", species.scientific_name);
+/// let hasil = search("orangutan kalimantan", &all_species);
+/// hasil.iter().for_each(|(spesies, skor)| {
+///     println!("{} ({skor})", spesies.scientific_name);
 /// });
 /// ```
 pub fn search<'a>(raw_query: &str, all_species: &'a [Species]) -> Vec<(&'a Species, f64)> {
@@ -68,23 +68,24 @@ pub fn search<'a>(raw_query: &str, all_species: &'a [Species]) -> Vec<(&'a Speci
     rank_by_score(scored)
 }
 
-/// Recommend related follow-up queries.
+/// Merekomendasikan kueri pencarian lanjutan yang relevan dengan kueri awal.
 ///
-/// Composes the private recommendation pipeline of the module.
+/// Merangkai pipa rekomendasi internal: ekstrak filter -> saring spesies ->
+/// ekstrak atribut dominan -> buat kandidat kueri -> urutkan berdasarkan relevansi.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `raw_query` - The original user query.
-/// * `all_species` - The full species dataset.
+/// * `raw_query` - Teks kueri awal dari pengguna.
+/// * `all_species` - Seluruh koleksi spesies.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Ranked query suggestions as `(query, score)` pairs.
+/// Daftar saran kueri sebagai pasangan `(kueri, skor)` terurut menurun.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let suggestions = recommend_related_queries("mamalia", &all_species);
+/// let saran = recommend_related_queries("mamalia", &all_species);
 /// ```
 pub fn recommend_related_queries(raw_query: &str, all_species: &[Species]) -> Vec<(String, f64)> {
     let normalized = normalize_text(raw_query);

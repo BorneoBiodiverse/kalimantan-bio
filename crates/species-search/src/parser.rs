@@ -1,15 +1,15 @@
-//! Stage 1 — Query Parsing and Filter Extraction.
+//! Tahap 1 — Parsing Kueri dan Ekstraksi Filter.
 //!
-//! Converts raw search tokens directly into [`QueryFilters`] structs using pure
-//! functional transformations, monoid folding (`merge_filters`), and a static
-//! external vocabulary loaded once from `config/vocabulary.txt`.
+//! Mengubah token pencarian mentah langsung menjadi struct [`QueryFilters`]
+//! menggunakan transformasi fungsional murni, monoid fold (`merge_filters`),
+//! dan kamus eksternal statis yang dimuat sekali dari `config/vocabulary.txt`.
 //!
-//! Supported `key:value` prefixes (`iucn:`, `status:`, `p106:`, `protection:`,
+//! Kontrak prefix `key:value` (`iucn:`, `status:`, `p106:`, `protection:`,
 //! `perlindungan:`, `type:`, `species_type:`, `origin:`, `tipe:`, `asal:`,
 //! `cites:`, `kingdom_id:`, `class_id:`, `kingdom:`, `kerajaan:`, `class:`,
 //! `kelas:`, `kategori:`, `category:`, `order:`, `ordo:`, `family:`, `famili:`,
-//! `genus:`, `verified:`, `is_verified:`, `terverifikasi:`) are shared with
-//! Stage 4 (`recommendation::structured_token`) through the same vocabulary table.
+//! `genus:`, `verified:`, `is_verified:`, `terverifikasi:`) dipakai bersama
+//! dengan Tahap 4 (`recommendation::structured_token`) melalui tabel kamus yang sama.
 
 use std::iter::once;
 
@@ -20,20 +20,19 @@ use crate::types::{
 };
 use crate::vocab::{vocabulary, PrefixField};
 
-/// Maps a raw IUCN alias (English or Indonesian) to [`IucnStatus`] via the external vocabulary.
+/// Memetakan alias IUCN (Indonesia/Inggris) ke [`IucnStatus`] melalui kamus eksternal.
 ///
-/// Arbitrary 2-letter unknown strings are rejected (`None`) instead of inventing
-/// non-existent IUCN categories.
+/// String 2 huruf acak yang tidak dikenali ditolak (`None`) agar tidak menghasilkan kategori IUCN fiktif.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `val` - Raw token or prefixed value (e.g. `"CR"`, `"kritis"`).
+/// * `val` - Token mentah atau nilai prefix (mis. `"CR"`, `"kritis"`).
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(IucnStatus)` when recognized by `config/vocabulary.txt`, otherwise `None`.
+/// `Some(IucnStatus)` jika dikenali di `config/vocabulary.txt`, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_iucn("kritis"), Some(IucnStatus::Cr));
@@ -43,21 +42,21 @@ pub(crate) fn normalize_iucn(val: &str) -> Option<IucnStatus> {
     vocabulary().iucn.get(&normalize_text(val)).copied()
 }
 
-/// Maps a raw CITES alias to [`CitesAppendix`] via the external vocabulary.
+/// Memetakan alias CITES ke [`CitesAppendix`] melalui kamus eksternal.
 ///
-/// Short aliases (`"i"`, `"1"`, `"ii"`, `"2"`, `"iii"`, `"3"`, `"none"`) are only
-/// accepted when `allow_short` is `true` (after an explicit `cites:` prefix).
+/// Alias pendek (`"i"`, `"1"`, `"ii"`, `"2"`, `"iii"`, `"3"`, `"none"`) hanya diterima
+/// saat `allow_short` bernilai `true` (setelah prefix `cites:`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `val` - Raw CITES string or alias.
-/// * `allow_short` - Whether prefix-only short forms like `"i"` or `"1"` are accepted.
+/// * `val` - String atau alias CITES mentah.
+/// * `allow_short` - Menentukan apakah bentuk pendek seperti `"i"` atau `"1"` diizinkan.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(CitesAppendix)` when recognized, otherwise `None`.
+/// `Some(CitesAppendix)` jika dikenali, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_cites("appendix-i", false), Some(CitesAppendix::AppendixI));
@@ -74,17 +73,17 @@ pub(crate) fn normalize_cites(val: &str, allow_short: bool) -> Option<CitesAppen
     })
 }
 
-/// Maps a raw origin alias (e.g. `"endemik"`, `"asli"`) to [`SpeciesOrigin`].
+/// Memetakan alias asal spesies (mis. `"endemik"`, `"asli"`) ke [`SpeciesOrigin`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `val` - Raw origin string.
+/// * `val` - String asal spesies mentah.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(SpeciesOrigin)` when recognized in `config/vocabulary.txt`, otherwise `None`.
+/// `Some(SpeciesOrigin)` jika dikenali di `config/vocabulary.txt`, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_species_type("endemik"), Some(SpeciesOrigin::Endemic));
@@ -94,22 +93,22 @@ pub(crate) fn normalize_species_type(val: &str) -> Option<SpeciesOrigin> {
     vocabulary().species_type.get(&normalize_text(val)).copied()
 }
 
-/// Maps a raw P.106 protection alias to [`ProtectionStatus`].
+/// Memetakan alias status perlindungan P.106 ke [`ProtectionStatus`].
 ///
-/// Boolean literals (`"true"`, `"ya"`, `"false"`, `"tidak"`) are accepted only
-/// when `allow_bool` is `true` (after an explicit `p106:`/`protection:` prefix),
-/// preventing standalone words like `"tidak"` in `"tidak ada"` from altering filters.
+/// Literal boolean (`"true"`, `"ya"`, `"false"`, `"tidak"`) hanya diterima saat
+/// `allow_bool` bernilai `true` (setelah prefix `p106:`/`protection:`), agar kata
+/// biasa seperti `"tidak"` dalam `"tidak ada"` tidak salah mengubah filter.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `val` - Raw protection string.
-/// * `allow_bool` - Whether boolean literals map to [`ProtectionStatus`].
+/// * `val` - String status perlindungan mentah.
+/// * `allow_bool` - Menentukan apakah literal boolean ikut dipetakan ke [`ProtectionStatus`].
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(ProtectionStatus)` when recognized, otherwise `None`.
+/// `Some(ProtectionStatus)` jika dikenali, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_p106("dilindungi", false), Some(ProtectionStatus::Dilindungi));
@@ -132,17 +131,17 @@ pub(crate) fn normalize_p106(val: &str, allow_bool: bool) -> Option<ProtectionSt
     })
 }
 
-/// Maps a raw multilingual kingdom alias to [`Kingdom`].
+/// Memetakan alias kingdom multi-bahasa ke [`Kingdom`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `val` - Raw kingdom string (e.g. `"hewan"`, `"flora"`, `"Fungi"`).
+/// * `val` - String kingdom mentah (mis. `"hewan"`, `"flora"`, `"Fungi"`).
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(Kingdom)` when recognized in `config/vocabulary.txt`, otherwise `None`.
+/// `Some(Kingdom)` jika dikenali di `config/vocabulary.txt`, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_kingdom("tumbuhan"), Some(Kingdom::Plantae));
@@ -151,17 +150,17 @@ pub(crate) fn normalize_kingdom(val: &str) -> Option<Kingdom> {
     vocabulary().kingdom.get(&normalize_text(val)).copied()
 }
 
-/// Maps a raw multilingual class/category alias to its canonical DB class name.
+/// Memetakan alias kelas/kategori multi-bahasa ke nama kelas baku di database.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `val` - Raw class alias (e.g. `"mamalia"`, `"burung"`, `"menyusui"`).
+/// * `val` - Alias kelas mentah (mis. `"mamalia"`, `"burung"`, `"menyusui"`).
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(canonical_class)` when listed in `config/vocabulary.txt`, otherwise `None`.
+/// `Some(nama_kelas_baku)` jika terdaftar di `config/vocabulary.txt`, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_class("mamalia"), Some("Mammalia".to_string()));
@@ -170,17 +169,17 @@ pub(crate) fn normalize_class(val: &str) -> Option<String> {
     vocabulary().class.get(&normalize_text(val)).cloned()
 }
 
-/// Capitalizes the first Unicode scalar of `value`, preserving the remainder.
+/// Mengubah karakter Unicode pertama dari `value` menjadi huruf kapital secara murni.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `value` - Input string slice.
+/// * `value` - Irisan string masukan.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A new `String` with its first character uppercased, or empty string if `value` is empty.
+/// `String` baru dengan huruf pertama kapital, atau string kosong jika `value` kosong.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(capitalize("diptera"), "Diptera");
@@ -199,22 +198,21 @@ fn capitalize(value: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Parses a `prefix:value` token directly into a single-constraint [`QueryFilters`] struct.
+/// Mem-parse token ber-prefix `prefix:value` langsung menjadi struct [`QueryFilters`] tunggal.
 ///
-/// Ambiguous `status:` resolves IUCN first (`status:cr`), then falls back to
-/// P.106 protection (`status:dilindungi`), using [`normalize_p106`] directly with
-/// zero duplicated keyword lists.
+/// Prefix ambigu `status:` diperiksa ke IUCN terlebih dahulu (`status:cr`), lalu jatuh
+/// ke perlindungan P.106 (`status:dilindungi`) menggunakan [`normalize_p106`] tanpa duplikasi kamus.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `prefix` - Left-hand key before `:` (e.g. `"iucn"`, `"kelas"`, `"status"`).
-/// * `value` - Right-hand value after `:`.
+/// * `prefix` - Kunci di kiri tanda `:` (mis. `"iucn"`, `"kelas"`, `"status"`).
+/// * `value` - Nilai di kanan tanda `:`.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(QueryFilters)` when both prefix and value are valid, otherwise `None`.
+/// `Some(QueryFilters)` jika prefix dan nilainya valid, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let f = parse_prefixed_token("status", "dilindungi").unwrap();
@@ -336,17 +334,17 @@ fn parse_prefixed_token(prefix: &str, value: &str) -> Option<QueryFilters> {
     }
 }
 
-/// Looks up a standalone (unprefixed) token in the static external vocabulary.
+/// Mencari token berdiri sendiri (tanpa prefix) di dalam kamus eksternal statis.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `token` - Cleaned query token without a recognized `key:value` prefix.
+/// * `token` - Token kueri bersih tanpa prefix `key:value` yang dikenali.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(QueryFilters)` populated with the matched attribute, or `None` for free text.
+/// `Some(QueryFilters)` dengan atribut yang cocok, atau `None` jika merupakan teks bebas.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let f = lookup_keyword("mamalia").unwrap();
@@ -402,21 +400,20 @@ fn lookup_keyword(token: &str) -> Option<QueryFilters> {
         })
 }
 
-/// Classifies an individual token directly into a [`QueryFilters`] struct.
+/// Mengklasifikasikan satu token langsung menjadi struct [`QueryFilters`].
 ///
-/// Evaluates `key:value` prefix syntax first (using the shared prefix contract in
-/// `config/vocabulary.txt`), then standalone vocabulary keywords, and finally falls
-/// back to `QueryFilters { free_text: vec![token.to_string()], ..Default::default() }`.
+/// Memeriksa sintaks prefix `key:value` terlebih dahulu (lewat kontrak bersama di
+/// `config/vocabulary.txt`), lalu kata kunci berdiri sendiri, dan akhirnya fallback ke `free_text`.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `token` - A cleaned non-empty query token.
+/// * `token` - Token kueri bersih yang tidak kosong.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A [`QueryFilters`] representing the single classified token.
+/// Struct [`QueryFilters`] yang merepresentasikan hasil klasifikasi token tersebut.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(classify_token("iucn:cr").iucn, Some(IucnStatus::Cr));
@@ -433,18 +430,18 @@ fn classify_token(token: &str) -> QueryFilters {
         })
 }
 
-/// Checks whether the leading slice of `tokens` matches `phrase` (normalized).
+/// Memeriksa apakah bagian awal `tokens` cocok dengan urutan kata dalam `phrase`.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `tokens` - Remaining token slice starting at the current position.
-/// * `phrase` - Lowercase words from a [`crate::vocab::PhraseRule`].
+/// * `tokens` - Sisa irisan token mulai dari posisi saat ini.
+/// * `phrase` - Daftar kata huruf kecil dari [`crate::vocab::PhraseRule`].
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` when `tokens` starts with all words in `phrase`, `false` otherwise.
+/// `true` jika `tokens` diawali seluruh kata dalam `phrase`, sebaliknya `false`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let tokens = vec!["tidak".into(), "dilindungi".into()];
@@ -459,21 +456,20 @@ fn starts_with_phrase(tokens: &[String], phrase: &[String]) -> bool {
             .all(|(word, token)| normalize_text(token) == *word)
 }
 
-/// Recursively collapses known multi-word phrases from `config/vocabulary.txt`
-/// into single hyphenated tokens without mutation or imperative loops.
+/// Menggabungkan frasa multi-kata dari `config/vocabulary.txt` menjadi satu token
+/// bertanda hubung secara rekursif murni (tanpa mutasi maupun loop imperatif).
 ///
-/// The longest matching phrase at the current position wins; non-matching tokens
-/// are preserved verbatim.
+/// Frasa terpanjang yang cocok pada posisi saat ini diprioritaskan; token lain dipertahankan apa adanya.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `tokens` - Cleaned token slice to scan.
+/// * `tokens` - Irisan token bersih yang akan dipindai.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A new `Vec<String>` with multi-word phrases merged.
+/// `Vec<String>` baru dengan frasa multi-kata yang sudah digabungkan.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let input = vec!["punah".into(), "di".into(), "alam".into()];
@@ -497,21 +493,21 @@ fn merge_phrases(tokens: &[String]) -> Vec<String> {
     }
 }
 
-/// Purely combines two [`QueryFilters`] structs (monoid fold step).
+/// Menggabungkan dua struct [`QueryFilters`] secara murni (langkah monoid fold).
 ///
-/// Concatenates `free_text` vectors without mutation and overlays optional
-/// structured constraints so later tokens override earlier ones.
+/// Menyambung vektor `free_text` tanpa mutasi dan menimpa filter terstruktur opsional
+/// sehingga token yang muncul lebih belakang menang atas token sebelumnya.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `base` - Accumulated [`QueryFilters`] from earlier tokens.
-/// * `next` - Single-token [`QueryFilters`] produced by [`classify_token`].
+/// * `base` - Akumulasi [`QueryFilters`] dari token-token sebelumnya.
+/// * `next` - [`QueryFilters`] hasil klasifikasi token saat ini dari [`classify_token`].
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A new [`QueryFilters`] combining `base` and `next`.
+/// Struct [`QueryFilters`] baru hasil penggabungan `base` dan `next`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let a = QueryFilters { class: Some("Mammalia".into()), ..Default::default() };
@@ -538,17 +534,17 @@ fn merge_filters(base: QueryFilters, next: QueryFilters) -> QueryFilters {
     }
 }
 
-/// Strips punctuation attached to a token, keeping semantic characters (`:`, `-`, `_`).
+/// Menghapus tanda baca di sekitar token sambil mempertahankan karakter semantik (`:`, `-`, `_`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `token` - Raw whitespace-delimited token.
+/// * `token` - Token mentah hasil pemisahan spasi.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Cleaned token string ready for phrase merging and classification.
+/// String token bersih yang siap digabungkan frasanya dan diklasifikasikan.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(clean_token("mamalia,"), "mamalia");
@@ -561,21 +557,21 @@ fn clean_token(token: &str) -> String {
         .collect()
 }
 
-/// Extracts structured query filters from a slice of tokens.
+/// Mengekstrak filter pencarian terstruktur dari irisan token.
 ///
-/// Strips punctuation, merges known multi-word phrases (e.g. `hampir terancam`,
-/// `tidak dilindungi`, `punah di alam`), classifies every token into a
-/// [`QueryFilters`] struct, and folds them purely with `merge_filters`.
+/// Menghapus tanda baca, menggabungkan frasa multi-kata (`hampir terancam`,
+/// `tidak dilindungi`, `punah di alam`), mengklasifikasikan setiap token ke
+/// [`QueryFilters`], lalu menggabungkannya secara murni dengan `merge_filters`.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `tokens` - Slice of tokenized query words.
+/// * `tokens` - Irisan kata hasil tokenisasi kueri.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A populated [`QueryFilters`] struct.
+/// Struct [`QueryFilters`] yang terisi seluruh kriteria kueri.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let tokens = vec!["mamalia".into(), "kritis".into()];
@@ -597,17 +593,17 @@ pub fn extract_filters(tokens: &[String]) -> QueryFilters {
         .fold(QueryFilters::default(), merge_filters)
 }
 
-/// Parses a natural-language or structured raw query string into [`QueryFilters`].
+/// Mem-parse string kueri bahasa alami atau terstruktur menjadi [`QueryFilters`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `raw_query` - The user-provided search text.
+/// * `raw_query` - Teks pencarian mentah dari pengguna.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A structured [`QueryFilters`] instance.
+/// Struct [`QueryFilters`] terstruktur.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```
 /// use species_search::{parse_query, IucnStatus};

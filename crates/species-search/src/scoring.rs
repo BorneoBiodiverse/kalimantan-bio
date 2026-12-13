@@ -1,12 +1,9 @@
-//! Stage 3 — Relevance Scoring.
+//! Tahap 3 — Penilaian Relevansi (*Relevance Scoring*).
 //!
-//! Evaluates candidate species matching filter criteria and calculates a composite
-//! relevance score using weighted attribute matching.
-//!
-//! Every function in this stage is **pure**: the output depends only on the
-//! arguments, nothing is mutated, and no I/O is performed. Taxonomy and
-//! conservation checks are shared with Stage 2 (`filter`), and inactive scoring
-//! components are evaluated lazily so unused scorers never run.
+//! Mengevaluasi kandidat spesies yang lolos filter dan menghitung skor relevansi
+//! komposit menggunakan pembobotan atribut. Seluruh fungsi bersifat murni (*pure*),
+//! berbagi pemeriksaan taksonomi & konservasi dari Tahap 2 (`filter`), serta
+//! mengevaluasi komponen skor secara *lazy* agar penilai yang tidak aktif tidak dijalankan.
 
 use kalimantanbio_shared::core::Species;
 use kalimantanbio_shared::scoring::combine_weighted_scores;
@@ -15,29 +12,29 @@ use kalimantanbio_shared::text::normalize_text;
 use crate::filter::{conservation_checks, is_near_match, taxonomy_checks};
 use crate::types::{QueryFilters, ScoringWeights};
 
-/// Score when a keyword appears as a whole word within a scientific/common name.
+/// Skor saat kata kunci cocok sebagai kata utuh pada nama ilmiah/nama umum.
 const NAME_WORD_SCORE: f64 = 1.0;
-/// Score when a keyword appears as a fragment within a name (e.g. "orang" inside "orangutan").
+/// Skor saat kata kunci cocok sebagai potongan substring pada nama (mis. `"orang"` di `"orangutan"`).
 const NAME_SUBSTRING_SCORE: f64 = 0.8;
-/// Score when a keyword is a plausible misspelling of a name word (e.g. "orangutn").
+/// Skor saat kata kunci cocok lewat toleransi typo pada nama (mis. `"orangutn"`).
 const NAME_TYPO_SCORE: f64 = 0.6;
-/// Score when a keyword appears only within the free-text description.
+/// Skor saat kata kunci hanya muncul pada paragraf deskripsi.
 const DESCRIPTION_SCORE: f64 = 0.4;
-/// Score when a keyword is a plausible misspelling of a description word.
+/// Skor saat kata kunci cocok lewat toleransi typo pada deskripsi.
 const DESCRIPTION_TYPO_SCORE: f64 = 0.2;
 
-/// Returns `true` when `word` is one of the alphanumeric words of `text_lower`.
+/// Memeriksa apakah `word` muncul sebagai satu kata alfanumerik utuh pada `text_lower`.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `text_lower` - Normalized lowercase text to inspect.
-/// * `word` - Normalized lowercase keyword to look up as a whole word.
+/// * `text_lower` - Teks ternormalisasi huruf kecil yang diperiksa.
+/// * `word` - Kata kunci ternormalisasi yang dicari sebagai kata utuh.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` if `word` matches a whole alphanumeric token in `text_lower`.
+/// `true` jika `word` cocok persis dengan salah satu kata utuh pada `text_lower`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(contains_word("pongo pygmaeus", "pongo"));
@@ -49,18 +46,18 @@ fn contains_word(text_lower: &str, word: &str) -> bool {
         .any(|w| w == word)
 }
 
-/// Returns `true` when `word` is a plausible misspelling of a word in `text_lower`.
+/// Memeriksa apakah `word` merupakan typo yang wajar dari salah satu kata di `text_lower`.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `text_lower` - Normalized lowercase text to inspect.
-/// * `word` - Normalized lowercase keyword.
+/// * `text_lower` - Teks ternormalisasi huruf kecil yang diperiksa.
+/// * `word` - Kata kunci ternormalisasi.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `true` if any alphanumeric token is within the typo edit limit of `word`.
+/// `true` jika ada token alfanumerik yang berada dalam batas jarak edit [`is_near_match`].
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(contains_near_word("orangutan kalimantan", "orangutn"));
@@ -72,21 +69,21 @@ fn contains_near_word(text_lower: &str, word: &str) -> bool {
         .any(|candidate| is_near_match(word, candidate))
 }
 
-/// Scores a single keyword against a species (0.0, 0.2, 0.4, 0.6, 0.8, or 1.0).
+/// Menilai kecocokan satu kata kunci terhadap satu spesies (`0.0`, `0.2`, `0.4`, `0.6`, `0.8`, atau `1.0`).
 ///
-/// Names are weighted above the description, whole-word matches beat substring
-/// matches, and exact/substring matches always outrank typo-tolerant matches.
+/// Nama berbobot lebih tinggi dari deskripsi, kata utuh mengalahkan substring,
+/// dan kecocokan eksak/substring selalu mengalahkan kecocokan typo.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Candidate species record.
-/// * `keyword` - Raw free-text search keyword.
+/// * `species` - Kandidat data spesies.
+/// * `keyword` - Kata kunci teks bebas mentah.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A score in `{0.0, 0.2, 0.4, 0.6, 0.8, 1.0}`.
+/// Skor pada himpunan `{0.0, 0.2, 0.4, 0.6, 0.8, 1.0}`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(score_keyword(&orangutan, "orangutan"), 1.0);
@@ -114,17 +111,17 @@ fn score_keyword(species: &Species, keyword: &str) -> f64 {
     }
 }
 
-/// Computes the mean of satisfied `Some` checks (`Some(true)` = 1.0, `Some(false)` = 0.0).
+/// Menghitung rata-rata pemeriksaan `Some` yang terpenuhi (`Some(true)` = `1.0`, `Some(false)` = `0.0`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `checks` - Slice of optional boolean constraint results.
+/// * `checks` - Irisan hasil pemeriksaan boolean opsional.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Mean satisfaction ratio in `0.0..=1.0`, or `0.0` when all entries are `None`.
+/// Rasio pemenuhan dalam rentang `0.0..=1.0`, atau `0.0` jika semua elemen `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(fraction_satisfied(&[Some(true), Some(false), None]), 0.5);
@@ -144,25 +141,21 @@ fn fraction_satisfied(checks: &[Option<bool>]) -> f64 {
     }
 }
 
-/// Scores the text relevance of a species against query keywords.
+/// Menghitung skor relevansi teks spesies terhadap seluruh kata kunci pada `filters`.
 ///
-/// Gives higher priority to matches found in scientific or common names
-/// compared to matches occurring only within free-text descriptions.
+/// # Argumen
 ///
-/// # Arguments
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri aktif yang memuat kata kunci teks bebas.
 ///
-/// * `species` - The candidate species record.
-/// * `filters` - The active query filters containing keywords.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// Skor ternormalisasi antara `0.0` dan `1.0` (`0.0` jika tidak ada kata kunci teks bebas).
 ///
-/// A normalized text match score between 0.0 and 1.0. Returns 0.0 when the
-/// query has no free-text keywords.
-///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let score = score_text_match(&orangutan, &filters);
+/// let skor = score_text_match(&orangutan, &filters);
 /// ```
 pub(crate) fn score_text_match(species: &Species, filters: &QueryFilters) -> f64 {
     if filters.free_text.is_empty() {
@@ -178,70 +171,67 @@ pub(crate) fn score_text_match(species: &Species, filters: &QueryFilters) -> f64
     total / filters.free_text.len() as f64
 }
 
-/// Scores the taxonomic relevance of a species using shared [`taxonomy_checks`].
+/// Menghitung skor relevansi taksonomi spesies menggunakan [`taxonomy_checks`] bersama.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - The candidate species record.
-/// * `filters` - The active query filters containing taxonomic constraints.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri aktif yang memuat kriteria taksonomi.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A normalized taxonomy score between 0.0 and 1.0. Returns 0.0 when the query
-/// has no taxonomic constraints.
+/// Skor ternormalisasi antara `0.0` dan `1.0` (`0.0` jika tidak ada filter taksonomi).
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let score = score_taxonomy_match(&orangutan, &filters);
+/// let skor = score_taxonomy_match(&orangutan, &filters);
 /// ```
 pub(crate) fn score_taxonomy_match(species: &Species, filters: &QueryFilters) -> f64 {
     fraction_satisfied(&taxonomy_checks(species, filters))
 }
 
-/// Scores conservation status alignment using shared [`conservation_checks`].
+/// Menghitung skor kesesuaian status konservasi menggunakan [`conservation_checks`] bersama.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - The candidate species record.
-/// * `filters` - The active query filters containing conservation constraints.
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri aktif yang memuat kriteria konservasi.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A normalized conservation status score between 0.0 and 1.0. Returns 0.0 when
-/// the query has no conservation constraints.
+/// Skor ternormalisasi antara `0.0` dan `1.0` (`0.0` jika tidak ada filter konservasi).
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let score = score_conservation_match(&orangutan, &filters);
+/// let skor = score_conservation_match(&orangutan, &filters);
 /// ```
 pub(crate) fn score_conservation_match(species: &Species, filters: &QueryFilters) -> f64 {
     fraction_satisfied(&conservation_checks(species, filters))
 }
 
-/// Computes the overall composite relevance score for a species.
+/// Menghitung skor relevansi komposit keseluruhan untuk sebuah spesies.
 ///
-/// Evaluates only the scoring components active in `filters` lazily, re-normalizes
-/// their weights to sum to `1.0`, and delegates combination to
+/// Hanya mengevaluasi komponen skor yang aktif secara *lazy*, menormalisasi ulang
+/// bobotnya agar berjumlah `1.0`, lalu menggabungkannya lewat
 /// [`kalimantanbio_shared::scoring::combine_weighted_scores`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - The candidate species record to score.
-/// * `filters` - Active query filters.
-/// * `weights` - Configuration determining the relative importance of each score component.
+/// * `species` - Kandidat data spesies yang dinilai.
+/// * `filters` - Filter kueri aktif.
+/// * `weights` - Konfigurasi bobot relatif tiap komponen penilaian.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A composite relevance score between 0.0 and 1.0. Returns 0.0 when the query
-/// has no criteria at all, and 1.0 when the query only uses filter-guaranteed
-/// criteria (`species_type`, `is_verified`).
+/// Skor komposit antara `0.0` dan `1.0` (`0.0` untuk kueri kosong, `1.0` untuk
+/// kueri yang hanya menggunakan filter terjamin seperti `species_type` atau `is_verified`).
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let score = score_species(&orangutan, &filters, &ScoringWeights::default());
+/// let skor = score_species(&orangutan, &filters, &ScoringWeights::default());
 /// ```
 pub(crate) fn score_species(
     species: &Species,

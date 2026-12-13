@@ -1,21 +1,16 @@
-//! Stage 4 — Related-Query Recommendation.
+//! Tahap 4 — Rekomendasi Kueri Terkait (*Related-Query Recommendation*).
 //!
-//! Generates intelligent follow-up query suggestions based on common patterns
-//! and dominant attributes found within the current search results.
+//! Menghasilkan saran kueri lanjutan berdasarkan pola atribut dominan dari hasil
+//! pencarian saat ini melalui empat langkah murni (*pure*):
 //!
-//! The stage is a composition of four pure steps:
+//! 1. [`extract_common_attributes`] — menemukan atribut yang muncul di minimal setengah hasil.
+//! 2. [`generate_candidate_queries`] — mengubah atribut dominan menjadi string kueri
+//!    yang dipahami parser Tahap 1.
+//! 3. [`score_query_candidate`] — mengukur seberapa baik kandidat menjaga intensi kueri asal.
+//! 4. [`rank_related_queries`] — mengurutkan kandidat berdasarkan skor tertinggi.
 //!
-//! 1. [`extract_common_attributes`] — find the attributes shared by the results.
-//! 2. [`generate_candidate_queries`] — turn those attributes into query strings
-//!    that the Stage 1 parser understands.
-//! 3. [`score_query_candidate`] — measure how well a candidate preserves the
-//!    user's original intent.
-//! 4. [`rank_related_queries`] — order the candidates by that score.
-//!
-//! Score combination, frequency counting, and ranking reuse the shared library
-//! ([`combine_weighted_scores`], [`count_by_key`], and [`rank_by_score`]); every
-//! function here is pure: it depends only on its arguments, mutates nothing,
-//! and performs no I/O.
+//! Seluruh fungsi bersifat murni (*pure*) dan memanfaatkan fungsi dari library bersama
+//! ([`combine_weighted_scores`], [`count_by_key`], dan [`rank_by_score`]).
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -35,56 +30,57 @@ use crate::parser::{
 use crate::types::{ParseEnumError, ProtectionStatus, QueryFilters};
 use crate::vocab::{vocabulary, PrefixField};
 
-/// Relative weight of free-text preservation when scoring a candidate query.
+/// Bobot relatif kelestarian kata kunci teks bebas saat menilai kandidat kueri.
 const CANDIDATE_TEXT_WEIGHT: f64 = 0.6;
 
-/// Relative weight of attribute alignment when scoring a candidate query.
+/// Bobot relatif keselarasan atribut terstruktur saat menilai kandidat kueri.
 const CANDIDATE_ATTRIBUTE_WEIGHT: f64 = 0.4;
 
-/// Canonical filter facet recognized by recommendation generation and alignment.
+/// Field filter baku yang dikenali pada pembuatan dan penilaian rekomendasi.
 ///
-/// Using a closed enum rather than arbitrary strings makes [`filter_value`]
-/// exhaustive so typos or missing fields fail at compile time.
+/// Dipilih `enum` (*sum type*) alih-alih string bebas agar pencocokan pada
+/// [`filter_value`] bersifat *exhaustive*, sehingga typo atau field terlewat
+/// langsung terdeteksi saat compile-time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FilterField {
-    /// IUCN Red List category (`iucn`).
+    /// Kategori IUCN Red List (`iucn`).
     Iucn,
-    /// CITES appendix (`cites`).
+    /// Lampiran CITES (`cites`).
     Cites,
-    /// P.106 protection status (`p106`).
+    /// Status perlindungan nasional P.106 (`p106`).
     P106,
-    /// Geographic origin (`type`).
+    /// Asal geografis spesies (`type`).
     SpeciesType,
-    /// Numeric kingdom ID (`kingdom_id`).
+    /// ID numerik kingdom (`kingdom_id`).
     KingdomId,
-    /// Numeric class ID (`class_id`).
+    /// ID numerik kelas (`class_id`).
     ClassId,
-    /// Biological kingdom (`kingdom`).
+    /// Kingdom biologi (`kingdom`).
     Kingdom,
-    /// Taxonomic class (`class`).
+    /// Kelas taksonomi (`class`).
     Class,
-    /// Taxonomic order (`order`).
+    /// Ordo taksonomi (`order`).
     Order,
-    /// Taxonomic family (`family`).
+    /// Famili taksonomi (`family`).
     Family,
-    /// Taxonomic genus (`genus`).
+    /// Genus taksonomi (`genus`).
     Genus,
-    /// Record verification flag (`is_verified`).
+    /// Status verifikasi data (`is_verified`).
     IsVerified,
 }
 
 impl FilterField {
-    /// Returns the canonical query-prefix string for this field.
+    /// Mengembalikan string prefix kueri baku untuk field ini.
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `self` - The filter field variant.
+    /// * `self` - Varian [`FilterField`].
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// A static string slice such as `"iucn"` or `"family"`.
+    /// Irisan string statis seperti `"iucn"` atau `"family"`.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```rust,ignore
     /// assert_eq!(FilterField::SpeciesType.as_str(), "type");
@@ -110,17 +106,17 @@ impl FilterField {
 impl FromStr for FilterField {
     type Err = ParseEnumError;
 
-    /// Parses a canonical attribute field name into [`FilterField`].
+    /// Mem-parse nama field atribut baku menjadi [`FilterField`].
     ///
-    /// # Arguments
+    /// # Argumen
     ///
-    /// * `raw` - Canonical field name from an attribute label (e.g. `"iucn"`, `"type"`).
+    /// * `raw` - Nama field baku dari label atribut (mis. `"iucn"`, `"type"`).
     ///
-    /// # Returns
+    /// # Nilai Kembalian
     ///
-    /// `Ok(FilterField)` on known fields, or `Err(ParseEnumError)` otherwise.
+    /// `Ok(FilterField)` jika dikenali, atau `Err(ParseEnumError)` jika tidak valid.
     ///
-    /// # Example
+    /// # Contoh
     ///
     /// ```rust,ignore
     /// assert_eq!(FilterField::from_str("family"), Ok(FilterField::Family));
@@ -144,18 +140,18 @@ impl FromStr for FilterField {
     }
 }
 
-/// Normalizes a value for comparison: lowercase, trimmed, with `-` and `_`
-/// treated as spaces so `"Appendix I"`, `"appendix-i"`, and `"APPENDIX_I"` match.
+/// Menormalisasi nilai atribut untuk perbandingan (huruf kecil, `-` dan `_` jadi spasi)
+/// agar `"Appendix I"`, `"appendix-i"`, dan `"APPENDIX_I"` dianggap sama.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `value` - Raw attribute or query token value.
+/// * `value` - Nilai atribut atau token kueri mentah.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Space-separated normalized lowercase string.
+/// String huruf kecil yang dipisahkan spasi tunggal.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(normalize_value("Appendix_I"), "appendix i");
@@ -164,20 +160,20 @@ fn normalize_value(value: &str) -> String {
     normalize_text(&value.replace(['-', '_'], " "))
 }
 
-/// Converts a normalized value into a single whitespace-free query token.
+/// Mengubah nilai atribut menjadi satu token kueri tanpa spasi (bertanda hubung).
 ///
-/// Multi-word values (e.g. `"Tidak Dilindungi"`) become hyphenated
-/// (`"tidak-dilindungi"`), which the Stage 1 parser maps back to its enum.
+/// Nilai multi-kata (mis. `"Tidak Dilindungi"`) diubah menjadi `"tidak-dilindungi"`
+/// agar dapat diparse kembali oleh Tahap 1.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `value` - Attribute value to format as a single query token.
+/// * `value` - Nilai atribut yang diformat menjadi token kueri tunggal.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Hyphenated lowercase query value string.
+/// String nilai kueri huruf kecil dengan pemisah tanda hubung `-`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(query_token("Tidak Dilindungi"), "tidak-dilindungi");
@@ -186,19 +182,17 @@ fn query_token(value: &str) -> String {
     normalize_value(value).replace(' ', "-")
 }
 
-/// Returns `true` when a raw attribute value carries meaningful information.
+/// Memeriksa apakah nilai atribut mentah berisi informasi nyata (bukan kosong, `"-"`, atau `"Unknown"`).
 ///
-/// Empty strings, `"-"`, and `"Unknown"` placeholders are treated as absent.
+/// # Argumen
 ///
-/// # Arguments
+/// * `value` - String mentah dari kolom [`Species`].
 ///
-/// * `value` - Raw string field from a [`Species`] record.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// `true` jika `value` terisi nilai non-placeholder.
 ///
-/// `true` if `value` is populated with a non-placeholder value.
-///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert!(!is_present("-"));
@@ -210,18 +204,18 @@ fn is_present(value: &str) -> bool {
     !trimmed.is_empty() && trimmed != "-" && !trimmed.eq_ignore_ascii_case("unknown")
 }
 
-/// Builds a canonical `field:value` label, or `None` for placeholder values.
+/// Membangun label baku `field:value`, atau `None` jika nilainya placeholder.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `field` - Canonical [`FilterField`] tag.
-/// * `value` - Raw species field value.
+/// * `field` - Jenis [`FilterField`] baku.
+/// * `value` - Nilai mentah kolom spesies.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some("field:token")` when `value` is present, otherwise `None`.
+/// `Some("field:token")` jika `value` tersedia, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(attribute_label(FilterField::Iucn, "CR"), Some("iucn:cr".to_string()));
@@ -230,20 +224,20 @@ fn attribute_label(field: FilterField, value: &str) -> Option<String> {
     is_present(value).then(|| format!("{}:{}", field.as_str(), query_token(value)))
 }
 
-/// Collects the canonical `field:value` labels of a single species.
+/// Mengumpulkan daftar label `field:value` baku dari satu data spesies.
 ///
-/// Normalizes P.106 DB values (`"Bebas"` -> `"Tidak Dilindungi"`) so generated
-/// attribute labels match the canonical parser vocabulary.
+/// Menormalisasi nilai P.106 dari DB (`"Bebas"` -> `"Tidak Dilindungi"`) agar
+/// label yang dihasilkan selaras dengan kamus parser.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - Species record to inspect.
+/// * `species` - Data spesies yang diperiksa.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Vector of canonical `field:value` strings present on `species`.
+/// Vektor string `field:value` baku yang dimiliki `species`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let attrs = species_attributes(&orangutan);
@@ -267,21 +261,20 @@ fn species_attributes(species: &Species) -> Vec<String> {
     .collect()
 }
 
-/// Extracts frequently occurring attributes from current search results.
+/// Mengekstrak atribut yang dominan (muncul pada minimal 50% hasil pencarian).
 ///
-/// An attribute counts as *common* when at least half of the results carry it
-/// (rounded up). Uses [`count_by_key`] and an ordered [`BTreeSet`] so output
-/// is sorted by frequency descending then alphabetically without mutation.
+/// Menggunakan [`count_by_key`] dan [`BTreeSet`] agar terurut berdasarkan frekuensi
+/// menurun lalu alfabetis secara murni tanpa mutasi.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `results` - The matching species from the primary search.
+/// * `results` - Daftar spesies yang lolos pencarian utama.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A list of representative attribute labels; empty when there are no results.
+/// Daftar label atribut representatif, atau kosong jika `results` kosong.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let attrs = extract_common_attributes(&results);
@@ -309,21 +302,19 @@ pub(crate) fn extract_common_attributes(results: &[&Species]) -> Vec<String> {
         .collect()
 }
 
-/// Renders the active query filters as whitespace-separated query fragments.
+/// Merender filter kueri aktif menjadi daftar fragmen kueri terpisah spasi.
 ///
-/// Keeps the user's current context (free-text keywords, conservation/origin
-/// filters, verification flag, and taxonomy filters) when building narrower
-/// query suggestions.
+/// Mempertahankan konteks pencarian pengguna saat membentuk saran kueri yang lebih spesifik.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `filters` - Parsed active [`QueryFilters`].
+/// * `filters` - Struct [`QueryFilters`] aktif.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Ordered list of query fragments representing `filters`.
+/// Daftar terurut fragmen string yang merepresentasikan `filters`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let frags = filter_fragments(&filters);
@@ -376,21 +367,21 @@ fn filter_fragments(filters: &QueryFilters) -> Vec<String> {
         .collect()
 }
 
-/// Returns the normalized value that `filters` already constrains `field` to.
+/// Mengembalikan nilai ternormalisasi yang sedang membatasi `field` pada `filters`.
 ///
-/// `None` means the query leaves `field` open, so a suggestion may introduce
-/// it without contradicting the user.
+/// Nilai `None` berarti kueri asal membiarkan `field` terbuka, sehingga saran baru
+/// boleh menambahkannya tanpa bertentangan dengan intensi pengguna.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `filters` - Active [`QueryFilters`].
-/// * `field` - Canonical [`FilterField`] to inspect.
+/// * `filters` - Struct [`QueryFilters`] aktif.
+/// * `field` - Varian [`FilterField`] yang diperiksa.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(normalized_value)` if `field` is constrained, otherwise `None`.
+/// `Some(nilai_ternormalisasi)` jika `field` sedang aktif, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(filter_value(&filters, FilterField::Iucn), Some("cr".to_string()));
@@ -412,20 +403,20 @@ fn filter_value(filters: &QueryFilters, field: FilterField) -> Option<String> {
     }
 }
 
-/// Converts a dominant attribute label into a query fragment the parser accepts.
+/// Mengubah label atribut dominan menjadi fragmen kueri yang dipahami parser.
 ///
-/// `iucn`, `cites`, `p106`, `type`, `family`, and `order` remain `field:value`
-/// tokens; `genus` becomes a free-text keyword matching scientific names.
+/// Field `iucn`, `cites`, `p106`, `type`, `family`, dan `order` tetap berbentuk
+/// `field:value`, sedangkan `genus` diubah menjadi kata kunci teks bebas.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `label` - Canonical `field:value` attribute string.
+/// * `label` - String atribut baku `field:value`.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some(fragment)` when expressible as a query token, otherwise `None`.
+/// `Some(fragmen)` jika dapat dinyatakan sebagai token kueri, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(attribute_fragment("genus:pongo"), Some("pongo".to_string()));
@@ -450,22 +441,22 @@ fn attribute_fragment(label: &str) -> Option<String> {
     }
 }
 
-/// Deduplicates candidate query strings case-insensitively without mutation,
-/// preserving first-seen order.
+/// Menghapus duplikat kandidat kueri secara murni (tanpa mutasi dan tidak peka kapitalisasi)
+/// sambil mempertahankan urutan kemunculan pertama.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `candidates` - Iterator yielding candidate query strings.
+/// * `candidates` - Iterator yang menghasilkan string kandidat kueri.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Deduplicated `Vec<String>` in order of first appearance.
+/// `Vec<String>` bebas duplikat sesuai urutan pertama kali muncul.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let unique = deduplicate_candidates(["iucn:cr".into(), "IUCN:CR".into()]);
-/// assert_eq!(unique, vec!["iucn:cr".to_string()]);
+/// let unik = deduplicate_candidates(["iucn:cr".into(), "IUCN:CR".into()]);
+/// assert_eq!(unik, vec!["iucn:cr".to_string()]);
 /// ```
 fn deduplicate_candidates<I>(candidates: I) -> Vec<String>
 where
@@ -488,28 +479,26 @@ where
     unique
 }
 
-/// Generates candidate follow-up queries by combining original filters with common attributes.
+/// Membuat kandidat kueri lanjutan dengan menggabungkan filter asal dan atribut dominan.
 ///
-/// Two suggestions are emitted per usable attribute: a *narrower* query keeping
-/// the user's context (`"orangutan iucn:cr"`) and a *broader* query dropping it
-/// (`"iucn:cr"`). Suggestions already constrained or present in context are omitted
-/// and deduplicated case-insensitively.
+/// Menghasilkan dua variasi per atribut: kueri *lebih sempit* yang menjaga konteks
+/// (`"orangutan iucn:cr"`) dan kueri *lebih luas* tanpa konteks (`"iucn:cr"`).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `filters` - The original query filters.
-/// * `attrs` - Prominent attributes discovered in the search results.
+/// * `filters` - Filter kueri asal pengguna.
+/// * `attrs` - Daftar atribut dominan dari hasil pencarian.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A collection of suggested query strings, narrowing suggestions first.
+/// Daftar string saran kueri unik, dengan saran penyempitan di awal.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let filters = QueryFilters { free_text: vec!["orangutan".into()], ..Default::default() };
-/// let candidates = generate_candidate_queries(&filters, &["iucn:cr".to_string()]);
-/// assert_eq!(candidates, vec!["orangutan iucn:cr".to_string(), "iucn:cr".to_string()]);
+/// let kandidat = generate_candidate_queries(&filters, &["iucn:cr".to_string()]);
+/// assert_eq!(kandidat, vec!["orangutan iucn:cr".to_string(), "iucn:cr".to_string()]);
 /// ```
 pub(crate) fn generate_candidate_queries(filters: &QueryFilters, attrs: &[String]) -> Vec<String> {
     let context = filter_fragments(filters);
@@ -536,21 +525,18 @@ pub(crate) fn generate_candidate_queries(filters: &QueryFilters, attrs: &[String
     deduplicate_candidates(raw_candidates)
 }
 
-/// Scores how much of the original free-text intent a candidate query keeps.
+/// Mengukur proporsi kata kunci teks bebas asal yang tetap terjaga pada kandidat kueri.
 ///
-/// Returns the fraction of original keywords present in `query`, or `1.0` when
-/// the original query had no free-text keywords.
+/// # Argumen
 ///
-/// # Arguments
+/// * `query` - String kandidat kueri.
+/// * `filters` - Filter kueri asal.
 ///
-/// * `query` - Candidate query string.
-/// * `filters` - Original query filters.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// Rasio kelestarian dalam rentang `0.0..=1.0` (`1.0` jika kueri asal tanpa teks bebas).
 ///
-/// Preservation ratio in `0.0..=1.0`.
-///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(text_preservation("orangutan iucn:cr", &filters), 1.0);
@@ -576,21 +562,19 @@ fn text_preservation(query: &str, filters: &QueryFilters) -> f64 {
     kept as f64 / keywords.len() as f64
 }
 
-/// Parses a `field:value` word from a candidate query using the shared external
-/// prefix vocabulary from `config/vocabulary.txt`.
+/// Mem-parse token `field:value` dari kandidat kueri memakai kamus prefix bersama di `config/vocabulary.txt`.
 ///
-/// Ensures Stage 4 scoring agrees 100% with Stage 1 parsing on all prefix aliases
-/// (`kelas:`, `kerajaan:`, `perlindungan:`, `status:`, etc.).
+/// Menjamin Tahap 4 selaras 100% dengan parser Tahap 1 untuk semua alias prefix (`kelas:`, `status:`, dll.).
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `token` - Whitespace-delimited token from a candidate query.
+/// * `token` - Satu token terpisah spasi dari kandidat kueri.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// `Some((FilterField, normalized_canonical_value))` for recognized prefixes, or `None`.
+/// `Some((FilterField, nilai_baku_ternormalisasi))` jika prefix dikenali, atau `None`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(structured_token("kelas:mamalia"), Some((FilterField::Class, "mammalia".into())));
@@ -667,20 +651,18 @@ fn structured_token(token: &str) -> Option<(FilterField, String)> {
     }
 }
 
-/// Scores how well a candidate query's attributes agree with the original query.
+/// Mengukur keselarasan atribut terstruktur pada kandidat kueri terhadap kueri asal.
 ///
-/// Returns `1.0` when the candidate carries no structured attributes.
+/// # Argumen
 ///
-/// # Arguments
+/// * `query` - String kandidat kueri.
+/// * `filters` - Filter kueri asal.
 ///
-/// * `query` - Candidate query string.
-/// * `filters` - Original query filters.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// Rasio keselarasan dalam rentang `0.0..=1.0` (`1.0` jika kandidat tanpa atribut terstruktur).
 ///
-/// Alignment fraction in `0.0..=1.0`.
-///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// assert_eq!(attribute_alignment("orangutan iucn:cr", &filters), 1.0);
@@ -707,21 +689,21 @@ fn attribute_alignment(query: &str, filters: &QueryFilters) -> f64 {
     aligned as f64 / tokens.len() as f64
 }
 
-/// Evaluates how relevant a candidate query suggestion is to the user's intent.
+/// Menilai relevansi satu kandidat saran kueri terhadap intensi pencarian awal pengguna.
 ///
-/// Combines free-text preservation (60%) and structured attribute alignment (40%)
-/// via [`combine_weighted_scores`].
+/// Menggabungkan kelestarian teks bebas (60%) dan keselarasan atribut (40%)
+/// melalui [`combine_weighted_scores`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `query` - The candidate suggestion string.
-/// * `original_filters` - The initial user query criteria.
+/// * `query` - String saran kueri kandidat.
+/// * `original_filters` - Kriteria kueri awal pengguna.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A relevance score between 0.0 and 1.0.
+/// Skor relevansi dalam rentang `0.0..=1.0`.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
 /// let filters = QueryFilters { free_text: vec!["orangutan".into()], ..Default::default() };
@@ -738,21 +720,21 @@ pub(crate) fn score_query_candidate(query: &str, original_filters: &QueryFilters
     .clamp(0.0, 1.0)
 }
 
-/// Ranks candidate query suggestions descending by relevance score.
+/// Mengurutkan kandidat saran kueri dari skor relevansi tertinggi ke terendah.
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `candidates` - Candidate query strings to rank.
-/// * `filters` - The original query criteria.
+/// * `candidates` - Daftar string kandidat kueri yang akan diurutkan.
+/// * `filters` - Kriteria kueri asal pengguna.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// Ordered query candidates paired with their relevance scores, highest first.
+/// Daftar pasangan `(kueri, skor)` terurut menurun.
 ///
-/// # Example
+/// # Contoh
 ///
 /// ```rust,ignore
-/// let ranked = rank_related_queries(candidates, &filters);
+/// let terurut = rank_related_queries(candidates, &filters);
 /// ```
 pub(crate) fn rank_related_queries(
     candidates: Vec<String>,
