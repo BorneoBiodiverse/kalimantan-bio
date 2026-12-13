@@ -4,8 +4,6 @@
 //! structures ([`SpeciesNetwork`]): center node, unique related nodes,
 //! and connecting edges without UI/layout coupling.
 
-use std::collections::HashSet;
-
 use kalimantanbio_shared::core::Species;
 
 use crate::types::{
@@ -37,22 +35,41 @@ pub(crate) fn make_edge(center_id: SpeciesId, related: &RelatedSpecies) -> Netwo
     }
 }
 
+/// Menyaring rekomendasi sehingga hanya tersisa tetangga unik: self-loop
+/// dibuang, duplikat ID dibuang dengan mempertahankan kemunculan pertama,
+/// dan urutan asli ranking tidak berubah.
+fn unique_related<'a>(center: &Species, related: &'a [RelatedSpecies]) -> Vec<&'a RelatedSpecies> {
+    related
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            item.species.id != center.id
+                && !related[..*index]
+                    .iter()
+                    .any(|previous| previous.species.id == item.species.id)
+        })
+        .map(|(_, item)| item)
+        .collect()
+}
+
 /// Menggabungkan satu node pusat, node tetangga unik, dan edge tanpa
 /// self-loop atau duplikasi. Tidak ada edge antartetangga.
 pub(crate) fn build_network(center: &Species, related: &[RelatedSpecies]) -> SpeciesNetwork {
-    let mut nodes = Vec::with_capacity(related.len() + 1);
-    let mut edges = Vec::with_capacity(related.len());
-    let mut seen = HashSet::with_capacity(related.len() + 1);
-    nodes.push(make_node(center, true));
-    seen.insert(center.id);
-    for item in related {
-        let id = item.species.id;
-        if id == center.id || !seen.insert(id) {
-            continue;
-        }
-        nodes.push(make_node(&item.species, false));
-        edges.push(make_edge(center.id, item));
-    }
+    let neighbours = unique_related(center, related);
+
+    let nodes: Vec<NetworkNode> = std::iter::once(make_node(center, true))
+        .chain(
+            neighbours
+                .iter()
+                .map(|item| make_node(&item.species, false)),
+        )
+        .collect();
+
+    let edges: Vec<NetworkEdge> = neighbours
+        .iter()
+        .map(|item| make_edge(center.id, item))
+        .collect();
+
     SpeciesNetwork { nodes, edges }
 }
 
