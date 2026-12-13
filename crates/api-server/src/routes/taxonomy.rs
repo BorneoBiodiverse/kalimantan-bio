@@ -858,15 +858,15 @@ pub async fn get_synonyms(
     let species = snapshot(&state).await?;
     let synonyms = taxonomy::dummy_synonym_records();
     let resolved = resolve_scientific_name(&params.name, &species, &synonyms).ok_or_else(|| {
-            error(
-                StatusCode::NOT_FOUND,
-                "name_not_found",
-                format!(
-                    "no accepted name or synonym recorded for '{}'",
-                    params.name.trim()
-                ),
-            )
-        })?;
+        error(
+            StatusCode::NOT_FOUND,
+            "name_not_found",
+            format!(
+                "no accepted name or synonym recorded for '{}'",
+                params.name.trim()
+            ),
+        )
+    })?;
     Ok(Json(json!({
         "status": "success",
         "data": resolved,

@@ -6,6 +6,7 @@
 use crate::types::{Taxon, TaxonId, TaxonNode};
 use kalimantanbio_shared::core::{Species, TaxonomicRank};
 use kalimantanbio_shared::stats::count_by_key;
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 /// Builds the parent-to-children map of the taxonomy tree.
@@ -143,7 +144,7 @@ fn sort_nodes(mut nodes: Vec<TaxonNode>) -> Vec<TaxonNode> {
 /// let lineage = get_lineage(&TaxonId(3), &taxon_by_id);
 /// // ["Shorea", "Dipterocarpaceae", "Plantae"]
 /// ```
-pub fn get_lineage(taxon_id: &TaxonId, map: &HashMap<TaxonId, Taxon>) -> Vec<Taxon> {
+pub fn get_lineage<T: Borrow<Taxon>>(taxon_id: &TaxonId, map: &HashMap<TaxonId, T>) -> Vec<Taxon> {
     let mut lineage = Vec::new();
     let mut visited: HashSet<TaxonId> = HashSet::new();
     let mut current_id = Some(*taxon_id);
@@ -153,7 +154,7 @@ pub fn get_lineage(taxon_id: &TaxonId, map: &HashMap<TaxonId, Taxon>) -> Vec<Tax
             break;
         }
 
-        match map.get(&id) {
+        match map.get(&id).map(Borrow::<Taxon>::borrow) {
             Some(taxon) => {
                 lineage.push(taxon.clone());
                 current_id = taxon.parent_id;
