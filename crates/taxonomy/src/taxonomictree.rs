@@ -29,15 +29,21 @@ use std::collections::{HashMap, HashSet};
 /// let children_of_family = map.get(&TaxonId(2));
 /// ```
 pub fn build_taxonomy_map(taxons: &[Taxon]) -> HashMap<TaxonId, Vec<TaxonId>> {
-    taxons.iter().fold(
-        HashMap::new(),
-        |mut taxonomy_map: HashMap<TaxonId, Vec<TaxonId>>, taxon| {
-            if let Some(parent_id) = taxon.parent_id {
-                taxonomy_map.entry(parent_id).or_default().push(taxon.id);
-            }
-            taxonomy_map
-        },
-    )
+    // Every distinct parent ID that appears in the data.
+    let parent_ids: HashSet<TaxonId> = taxons.iter().filter_map(|taxon| taxon.parent_id).collect();
+
+    // For each parent, collect its direct children in input order.
+    parent_ids
+        .into_iter()
+        .map(|parent_id| {
+            let children = taxons
+                .iter()
+                .filter(|taxon| taxon.parent_id == Some(parent_id))
+                .map(|taxon| taxon.id)
+                .collect();
+            (parent_id, children)
+        })
+        .collect()
 }
 
 /// Builds the full taxonomic tree with the species count of every node.
@@ -145,25 +151,22 @@ fn sort_nodes(mut nodes: Vec<TaxonNode>) -> Vec<TaxonNode> {
 /// // ["Shorea", "Dipterocarpaceae", "Plantae"]
 /// ```
 pub fn get_lineage<T: Borrow<Taxon>>(taxon_id: &TaxonId, map: &HashMap<TaxonId, T>) -> Vec<Taxon> {
-    let mut lineage = Vec::new();
-    let mut visited: HashSet<TaxonId> = HashSet::new();
-    let mut current_id = Some(*taxon_id);
+    let lookup = |id: &TaxonId| map.get(id).map(Borrow::<Taxon>::borrow);
 
-    while let Some(id) = current_id {
-        if !visited.insert(id) {
-            break;
-        }
+    // Walk from the taxon up through its parents. A chain can never hold more
+    // distinct taxa than the map, so `take` also stops an endless parent cycle.
+    let chain: Vec<&Taxon> = std::iter::successors(lookup(taxon_id), |taxon| {
+        taxon.parent_id.as_ref().and_then(lookup)
+    })
+    .take(map.len())
+    .collect();
 
-        match map.get(&id).map(Borrow::<Taxon>::borrow) {
-            Some(taxon) => {
-                lineage.push(taxon.clone());
-                current_id = taxon.parent_id;
-            }
-            None => break,
-        }
-    }
+    // Keep the chain up to the first taxon that was already visited (cycle guard).
+    let end = (0..chain.len())
+        .find(|&i| chain[..i].iter().any(|prev| prev.id == chain[i].id))
+        .unwrap_or(chain.len());
 
-    lineage
+    chain[..end].iter().map(|taxon| (*taxon).clone()).collect()
 }
 
 /// Collects every species located under a target taxon.
@@ -192,19 +195,18 @@ pub fn get_subtree_species(
     map: &HashMap<TaxonId, Vec<TaxonId>>,
     species: &[Species],
 ) -> Vec<Species> {
-    let mut descendant_ids = std::collections::HashSet::new();
-    let mut stack = vec![*target];
-
-    // Telusuri semua takson di bawah target.
-    while let Some(current_id) = stack.pop() {
-        if !descendant_ids.insert(current_id) {
-            continue;
-        }
-
-        if let Some(children) = map.get(&current_id) {
-            stack.extend(children.iter().copied());
-        }
-    }
+    // Telusuri semua takson di bawah target, satu tingkat per langkah.
+    // `take` membatasi jumlah tingkat, jadi data dengan cycle tidak membuat loop tanpa akhir.
+    let descendant_ids: HashSet<TaxonId> = std::iter::successors(Some(vec![*target]), |level| {
+        let next: Vec<TaxonId> = level
+            .iter()
+            .flat_map(|id| map.get(id).into_iter().flatten().copied())
+            .collect();
+        (!next.is_empty()).then_some(next)
+    })
+    .take(map.len() + 1)
+    .flatten()
+    .collect();
 
     // Ambil spesies yang genus-nya berada di dalam subtree.
     species
