@@ -195,6 +195,10 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::get(routes::taxonomy::get_tree),
         )
         .route(
+            "/api/v1/taxonomy/explore",
+            axum::routing::get(routes::taxonomy::get_explore),
+        )
+        .route(
             "/api/v1/taxonomy/diversity",
             axum::routing::get(routes::taxonomy::get_diversity),
         )
@@ -205,6 +209,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/taxonomy/endemic",
             axum::routing::get(routes::taxonomy::get_endemic),
+        )
+        .route(
+            "/api/v1/taxonomy/distribution",
+            axum::routing::get(routes::taxonomy::get_distribution),
+        )
+        .route(
+            "/api/v1/taxonomy/synonyms",
+            axum::routing::get(routes::taxonomy::get_synonyms),
         )
         // Module 4 — Comparative Species Explorer
         .route(
@@ -231,24 +243,23 @@ pub async fn main() {
         eprintln!("[api-server] refusing to start: {reason}");
         std::process::exit(1);
     });
-    let species_state = match load_species(&store.revisions).await {
-        Ok(species) => {
-            println!("species snapshot loaded: {} records", species.len());
-            Ok(species)
+    let species = load_species(&store.revisions).await;
+    match &species {
+        Ok(records) => {
+            println!("species snapshot loaded: {} records", records.len());
         }
         Err(reason) => {
             eprintln!("[api-server] data source unavailable: {reason}");
             eprintln!(
                 "[api-server] species routes will answer 503 until the database recovers"
             );
-            Err(reason)
         }
-    };
+    }
     let owner_key = std::env::var("OWNER_API_KEY")
         .ok()
         .filter(|key| !key.is_empty());
     let state = AppState {
-        species: Arc::new(tokio::sync::RwLock::new(Arc::new(species_state))),
+        species: Arc::new(tokio::sync::RwLock::new(Arc::new(species))),
         revisions: Arc::new(tokio::sync::RwLock::new(store)),
         owner_key,
     };
@@ -262,6 +273,8 @@ pub async fn main() {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("failed to bind address");
+
     println!("Axum API server listening on {addr}");
+
     axum::serve(listener, app).await.expect("server error");
 }

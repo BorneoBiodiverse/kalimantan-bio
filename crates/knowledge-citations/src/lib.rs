@@ -639,21 +639,17 @@ fn query_publications<'a>(
 }
 
 fn publication_matches(publication: &Publication, query: &PublicationQuery) -> bool {
-    query
-        .species_id
-        .is_none_or(|id| !publications_for_species(std::slice::from_ref(publication), id).is_empty())
-        && query.taxon_name.as_deref().is_none_or(|taxon| {
-            !publications_for_taxon(std::slice::from_ref(publication), taxon).is_empty()
-        })
-        && query.topic.as_ref().is_none_or(|topic| {
-            !publications_for_topic(std::slice::from_ref(publication), topic).is_empty()
-        })
-        && query.location.as_deref().is_none_or(|location| {
-            !publications_for_location(std::slice::from_ref(publication), location).is_empty()
-        })
-        && query
-            .year_from
-            .is_none_or(|year| publication.publication_year >= year)
+    query.species_id.is_none_or(|id| {
+        !publications_for_species(std::slice::from_ref(publication), id).is_empty()
+    }) && query.taxon_name.as_deref().is_none_or(|taxon| {
+        !publications_for_taxon(std::slice::from_ref(publication), taxon).is_empty()
+    }) && query.topic.as_ref().is_none_or(|topic| {
+        !publications_for_topic(std::slice::from_ref(publication), topic).is_empty()
+    }) && query.location.as_deref().is_none_or(|location| {
+        !publications_for_location(std::slice::from_ref(publication), location).is_empty()
+    }) && query
+        .year_from
+        .is_none_or(|year| publication.publication_year >= year)
         && query
             .year_to
             .is_none_or(|year| publication.publication_year <= year)
@@ -667,10 +663,7 @@ fn publication_matches(publication: &Publication, query: &PublicationQuery) -> b
             .is_none_or(|text| publication_matches_text(publication, text))
 }
 
-fn publications_for_species(
-    items: &[Publication],
-    species_id: u64,
-) -> Vec<&Publication> {
+fn publications_for_species(items: &[Publication], species_id: u64) -> Vec<&Publication> {
     items
         .iter()
         .filter(|publication| publication.species_ids.contains(&species_id))
@@ -858,10 +851,7 @@ fn build_species_index(items: &[Publication]) -> HashMap<u64, Vec<String>> {
     index
 }
 
-fn score_publication_relevance(
-    publication: &Publication,
-    query: &PublicationQuery,
-) -> f64 {
+fn score_publication_relevance(publication: &Publication, query: &PublicationQuery) -> f64 {
     let mut weighted = Vec::new();
     if let Some(species_id) = query.species_id {
         weighted.push((
@@ -1391,14 +1381,34 @@ mod tests {
     #[test]
     fn scenario_2_research_topic_explorer() {
         let items = vec![
-            publication("p1", "Ecology paper", 2020, vec![1], vec![ResearchTopic::Ecology]),
-            publication("p2", "Conservation paper 1", 2021, vec![1], vec![ResearchTopic::Conservation]),
-            publication("p3", "Conservation paper 2", 2022, vec![2], vec![ResearchTopic::Conservation]),
+            publication(
+                "p1",
+                "Ecology paper",
+                2020,
+                vec![1],
+                vec![ResearchTopic::Ecology],
+            ),
+            publication(
+                "p2",
+                "Conservation paper 1",
+                2021,
+                vec![1],
+                vec![ResearchTopic::Conservation],
+            ),
+            publication(
+                "p3",
+                "Conservation paper 2",
+                2022,
+                vec![2],
+                vec![ResearchTopic::Conservation],
+            ),
         ];
 
         let conservation = publications_for_topic(&items, &ResearchTopic::Conservation);
         assert_eq!(conservation.len(), 2);
-        assert!(conservation.iter().all(|p| p.topics.contains(&ResearchTopic::Conservation)));
+        assert!(conservation
+            .iter()
+            .all(|p| p.topics.contains(&ResearchTopic::Conservation)));
         // Check immutability of items
         assert_eq!(items.len(), 3);
     }
@@ -1490,7 +1500,10 @@ mod tests {
 
         // Related to p1 via species:1 is p2; via topic:ecology is p3
         let related_to_p1 = related_publications(&graph, "p1", &items);
-        let related_ids = related_to_p1.iter().map(|p| p.id.as_str()).collect::<Vec<_>>();
+        let related_ids = related_to_p1
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>();
         assert!(related_ids.contains(&"p2"));
         assert!(related_ids.contains(&"p3"));
     }
@@ -1601,13 +1614,17 @@ mod tests {
     async fn fetch_publications_async_adapter_scenario() {
         async fn fetch_publications(source: &str) -> Result<Vec<Publication>, ModuleError> {
             if source.is_empty() {
-                return Err(ModuleError::Validation(String::from("source cannot be empty")));
+                return Err(ModuleError::Validation(String::from(
+                    "source cannot be empty",
+                )));
             }
             let data = include_str!("../fixtures/publications.json");
             parse_publications(data)
         }
 
-        let pubs = fetch_publications("local://fixtures").await.expect("async fetch succeeds");
+        let pubs = fetch_publications("local://fixtures")
+            .await
+            .expect("async fetch succeeds");
         assert_eq!(pubs.len(), 4);
     }
 

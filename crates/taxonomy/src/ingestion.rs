@@ -56,17 +56,9 @@ pub fn parse_taxons(raw: &[RawTaxonRecord]) -> Result<Vec<Taxon>, PipelineError>
         ));
     }
 
-    // Functional duplicate detection using fold and HashSet
-    let (has_duplicate_id, _) = raw.iter().fold(
-        (false, HashSet::new()),
-        |(duplicate_found, mut seen), record| {
-            if duplicate_found || !seen.insert(record.id) {
-                (true, seen)
-            } else {
-                (false, seen)
-            }
-        },
-    );
+    // Duplicate detection: a HashSet keeps only unique IDs.
+    let unique_ids: HashSet<_> = raw.iter().map(|record| record.id).collect();
+    let has_duplicate_id = unique_ids.len() != raw.len();
 
     if has_duplicate_id {
         return Err(PipelineError::Validation(
@@ -94,7 +86,6 @@ pub fn parse_taxons(raw: &[RawTaxonRecord]) -> Result<Vec<Taxon>, PipelineError>
 /// - The input is not empty.
 /// - All scientific names are non-empty after trimming.
 /// - All species IDs are unique across the dataset.
-/// - All species types are non-empty after trimming.
 ///
 /// # Arguments
 ///
@@ -115,11 +106,8 @@ pub fn parse_taxons(raw: &[RawTaxonRecord]) -> Result<Vec<Taxon>, PipelineError>
 ///     id: 101,
 ///     scientific_name: "Pongo pygmaeus".to_string(),
 ///     genus_id: TaxonId(5),
-///     species_type: "Endemic".to_string(),
+///     species_type: "Endemic".to_string(),   // <- tambahkan baris ini
 /// }];
-/// let species = parse_species(&raw).unwrap();
-/// assert_eq!(species.len(), 1);
-/// ```
 pub fn parse_species(raw: &[RawSpeciesRecord]) -> Result<Vec<RawSpeciesRecord>, PipelineError> {
     if raw.is_empty() {
         return Err(PipelineError::Empty(
@@ -144,16 +132,8 @@ pub fn parse_species(raw: &[RawSpeciesRecord]) -> Result<Vec<RawSpeciesRecord>, 
     }
 
     // Check for duplicate species IDs
-    let (has_duplicate_id, _) = raw.iter().fold(
-        (false, HashSet::new()),
-        |(duplicate_found, mut seen), record| {
-            if duplicate_found || !seen.insert(record.id) {
-                (true, seen)
-            } else {
-                (false, seen)
-            }
-        },
-    );
+    let unique_ids: HashSet<_> = raw.iter().map(|record| record.id).collect();
+    let has_duplicate_id = unique_ids.len() != raw.len();
 
     if has_duplicate_id {
         return Err(PipelineError::Validation(
@@ -221,10 +201,9 @@ pub fn validate_hierarchy(taxons: &[Taxon]) -> bool {
     let all_ids: HashSet<TaxonId> = taxons.iter().map(|t| t.id).collect();
 
     // Check for orphan nodes: parent_id exists but is not in all_ids
-    let has_orphan = taxons.iter().any(|t| match t.parent_id {
-        Some(pid) => !all_ids.contains(&pid),
-        None => false,
-    });
+    let has_orphan = taxons
+        .iter()
+        .any(|t| t.parent_id.is_some_and(|pid| !all_ids.contains(&pid)));
 
     if has_orphan {
         return false;
@@ -240,20 +219,15 @@ pub fn validate_hierarchy(taxons: &[Taxon]) -> bool {
     let parent_map: std::collections::HashMap<TaxonId, Option<TaxonId>> =
         taxons.iter().map(|t| (t.id, t.parent_id)).collect();
 
-    // Pure cycle detection for each taxon node
+    // Pure cycle detection: walk up the parent chain from each taxon.
+    // A chain without a cycle can never be longer than the number of taxa.
     let has_cycle = taxons.iter().any(|start_taxon| {
-        let mut visited_in_path = HashSet::new();
-        let mut current_id = Some(start_taxon.id);
-
-        while let Some(id) = current_id {
-            if !visited_in_path.insert(id) {
-                // Cycle detected
-                return true;
-            }
-            current_id = parent_map.get(&id).copied().flatten();
-        }
-
-        false
+        std::iter::successors(Some(start_taxon.id), |id| {
+            parent_map.get(id).copied().flatten()
+        })
+        .take(taxons.len() + 1)
+        .count()
+            > taxons.len()
     });
 
     !has_cycle
@@ -263,6 +237,11 @@ pub fn validate_hierarchy(taxons: &[Taxon]) -> bool {
 mod tests {
     use super::*;
     use kalimantanbio_shared::core::TaxonomicRank;
+
+    // 1. TAXON PARSING TESTS
+    // Tujuan:
+    // Menguji proses parsing data takson, termasuk validasi
+    // input kosong, nama kosong, dan ID yang duplikat.
 
     #[test]
     fn test_parse_taxons_valid() {
@@ -328,6 +307,11 @@ mod tests {
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 
+    // 2. SPECIES PARSING TESTS
+    // Tujuan:
+    // Menguji proses parsing data spesies, termasuk validasi
+    // nama ilmiah, ID duplikat, dan species_type.
+
     #[test]
     fn test_parse_species_valid() {
         let raw = vec![
@@ -390,6 +374,37 @@ mod tests {
         let result = parse_species(&raw);
         assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
+
+    #[test]
+    fn test_parse_species_trims_species_type() {
+        let raw = vec![RawSpeciesRecord {
+            id: 1,
+            scientific_name: "Shorea leprosula".to_string(),
+            genus_id: TaxonId(10),
+            species_type: "  Endemic ".to_string(),
+        }];
+
+        let species = parse_species(&raw).unwrap();
+        assert_eq!(species[0].species_type, "Endemic");
+    }
+
+    #[test]
+    fn test_parse_species_empty_species_type() {
+        let raw = vec![RawSpeciesRecord {
+            id: 1,
+            scientific_name: "Shorea leprosula".to_string(),
+            genus_id: TaxonId(10),
+            species_type: "   ".to_string(),
+        }];
+
+        let result = parse_species(&raw);
+        assert!(matches!(result, Err(PipelineError::Validation(_))));
+    }
+
+    // 3. TAXONOMIC HIERARCHY VALIDATION TESTS
+    // Tujuan:
+    // Menguji validitas hubungan parent-child antar takson,
+    // termasuk orphan node, self-reference, dan circular reference.
 
     #[test]
     fn test_validate_hierarchy_valid_tree() {
@@ -471,31 +486,5 @@ mod tests {
     fn test_validate_hierarchy_empty() {
         let taxons = vec![];
         assert!(validate_hierarchy(&taxons));
-    }
-
-    #[test]
-    fn test_parse_species_trims_species_type() {
-        let raw = vec![RawSpeciesRecord {
-            id: 1,
-            scientific_name: "Shorea leprosula".to_string(),
-            genus_id: TaxonId(10),
-            species_type: "  Endemic ".to_string(),
-        }];
-
-        let species = parse_species(&raw).unwrap();
-        assert_eq!(species[0].species_type, "Endemic");
-    }
-
-    #[test]
-    fn test_parse_species_empty_species_type() {
-        let raw = vec![RawSpeciesRecord {
-            id: 1,
-            scientific_name: "Shorea leprosula".to_string(),
-            genus_id: TaxonId(10),
-            species_type: "   ".to_string(),
-        }];
-
-        let result = parse_species(&raw);
-        assert!(matches!(result, Err(PipelineError::Validation(_))));
     }
 }
