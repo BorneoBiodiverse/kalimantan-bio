@@ -12,15 +12,19 @@ use kalimantanbio_shared::core::Species;
 use kalimantanbio_shared::scoring::combine_weighted_scores;
 use kalimantanbio_shared::text::normalize_text;
 
-use crate::filter::{conservation_checks, taxonomy_checks};
+use crate::filter::{conservation_checks, is_near_match, taxonomy_checks};
 use crate::types::{QueryFilters, ScoringWeights};
 
 /// Score when a keyword appears as a whole word within a scientific/common name.
 const NAME_WORD_SCORE: f64 = 1.0;
 /// Score when a keyword appears as a fragment within a name (e.g. "orang" inside "orangutan").
 const NAME_SUBSTRING_SCORE: f64 = 0.8;
+/// Score when a keyword is a plausible misspelling of a name word (e.g. "orangutn").
+const NAME_TYPO_SCORE: f64 = 0.6;
 /// Score when a keyword appears only within the free-text description.
 const DESCRIPTION_SCORE: f64 = 0.4;
+/// Score when a keyword is a plausible misspelling of a description word.
+const DESCRIPTION_TYPO_SCORE: f64 = 0.2;
 
 /// Returns `true` when `word` is one of the alphanumeric words of `text_lower`.
 ///
@@ -45,10 +49,33 @@ fn contains_word(text_lower: &str, word: &str) -> bool {
         .any(|w| w == word)
 }
 
-/// Scores a single keyword against a species (0.0, 0.4, 0.8, or 1.0).
+/// Returns `true` when `word` is a plausible misspelling of a word in `text_lower`.
 ///
-/// Names are weighted above the description, and a whole-word match is weighted
-/// above a partial substring match.
+/// # Arguments
+///
+/// * `text_lower` - Normalized lowercase text to inspect.
+/// * `word` - Normalized lowercase keyword.
+///
+/// # Returns
+///
+/// `true` if any alphanumeric token is within the typo edit limit of `word`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert!(contains_near_word("orangutan kalimantan", "orangutn"));
+/// assert!(!contains_near_word("orangutan kalimantan", "tgr"));
+/// ```
+fn contains_near_word(text_lower: &str, word: &str) -> bool {
+    text_lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|candidate| is_near_match(word, candidate))
+}
+
+/// Scores a single keyword against a species (0.0, 0.2, 0.4, 0.6, 0.8, or 1.0).
+///
+/// Names are weighted above the description, whole-word matches beat substring
+/// matches, and exact/substring matches always outrank typo-tolerant matches.
 ///
 /// # Arguments
 ///
@@ -57,7 +84,7 @@ fn contains_word(text_lower: &str, word: &str) -> bool {
 ///
 /// # Returns
 ///
-/// A score in `{0.0, 0.4, 0.8, 1.0}`.
+/// A score in `{0.0, 0.2, 0.4, 0.6, 0.8, 1.0}`.
 ///
 /// # Example
 ///
@@ -70,13 +97,18 @@ fn score_keyword(species: &Species, keyword: &str) -> f64 {
         normalize_text(&species.scientific_name),
         normalize_text(&species.common_name),
     ];
+    let description = normalize_text(&species.description);
 
     if names.iter().any(|name| contains_word(name, &keyword)) {
         NAME_WORD_SCORE
     } else if names.iter().any(|name| name.contains(&keyword)) {
         NAME_SUBSTRING_SCORE
-    } else if normalize_text(&species.description).contains(&keyword) {
+    } else if names.iter().any(|name| contains_near_word(name, &keyword)) {
+        NAME_TYPO_SCORE
+    } else if description.contains(&keyword) {
         DESCRIPTION_SCORE
+    } else if contains_near_word(&description, &keyword) {
+        DESCRIPTION_TYPO_SCORE
     } else {
         0.0
     }

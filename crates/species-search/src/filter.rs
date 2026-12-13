@@ -4,6 +4,7 @@
 //! pure predicates and shared check arrays.
 
 use std::convert::identity;
+use std::iter::once;
 use std::str::FromStr;
 
 use kalimantanbio_shared::core::Species;
@@ -148,6 +149,8 @@ pub(crate) fn conservation_checks(species: &Species, filters: &QueryFilters) -> 
 ///
 /// Returns `true` if all keywords appear in the scientific name, common name,
 /// or description of the species (or if no free-text keywords were specified).
+/// A keyword also matches when it is a plausible misspelling (edit distance
+/// within the limit from [`max_edits`]) of one word in that text.
 ///
 /// # Arguments
 ///
@@ -156,7 +159,8 @@ pub(crate) fn conservation_checks(species: &Species, filters: &QueryFilters) -> 
 ///
 /// # Returns
 ///
-/// `true` if every free-text keyword matches, `false` otherwise.
+/// `true` if every free-text keyword matches (exactly or within typo
+/// tolerance), `false` otherwise.
 ///
 /// # Example
 ///
@@ -168,10 +172,13 @@ pub(crate) fn matches_free_text(species: &Species, filters: &QueryFilters) -> bo
         "{} {} {}",
         species.scientific_name, species.common_name, species.description
     ));
-    filters
-        .free_text
-        .iter()
-        .all(|kw| haystack.contains(&normalize_text(kw)))
+    filters.free_text.iter().all(|kw| {
+        let keyword = normalize_text(kw);
+        haystack.contains(&keyword)
+            || haystack
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| is_near_match(&keyword, word))
+    })
 }
 
 /// Checks whether a species satisfies all specified taxonomic classification filters.
@@ -301,11 +308,192 @@ pub(crate) fn filter_species<'a>(
         .collect()
 }
 
+// ---------------------------------------------------------------------------
+// Typo tolerance (Stage 2 fallback)
+//
+// Used by [`matches_free_text`] here and by Stage 3 scoring in `scoring.rs`.
+// The tolerance is deliberately conservative:
+//
+// | Panjang kata | Jarak edit maksimum |
+// |---|---|
+// | < 4 | 0 (tanpa toleransi) |
+// | 4–6 | 1 |
+// | > 6 | 2 |
+//
+// Additionally the first character must match and the length difference must
+// not exceed the limit, which keeps short/nonsense queries from matching.
+// ---------------------------------------------------------------------------
+
+/// Maximum edit distance accepted for a candidate word of this length.
+///
+/// # Arguments
+///
+/// * `word` - Candidate word (already normalized/lowercase by the caller).
+///
+/// # Returns
+///
+/// `0` for words shorter than 4 characters, `1` for 4–6 characters, and `2`
+/// for longer words.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(max_edits("tgr"), 0);
+/// assert_eq!(max_edits("tiger"), 1);
+/// assert_eq!(max_edits("orangutan"), 2);
+/// ```
+pub(crate) fn max_edits(word: &str) -> usize {
+    match word.chars().count() {
+        0..=3 => 0,
+        4..=6 => 1,
+        _ => 2,
+    }
+}
+
+/// Computes one Levenshtein row from the previous row.
+///
+/// # Arguments
+///
+/// * `previous` - Previous DP row (`previous[0] == row_index`).
+/// * `current` - Character of the source string being processed.
+/// * `candidate` - Characters of the target string.
+/// * `row_index` - Zero-based index of the row being produced.
+///
+/// # Returns
+///
+/// The new DP row of length `candidate.len() + 1`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// let row = next_row(&[0, 1, 2], 'a', &['b', 'c'], 0);
+/// // row == [1, 1, 2]
+/// ```
+fn next_row(previous: &[usize], current: char, candidate: &[char], row_index: usize) -> Vec<usize> {
+    let cells = candidate
+        .iter()
+        .zip(previous.iter().zip(previous.iter().skip(1)))
+        .scan(
+            (row_index + 1, previous[0]),
+            |(left, diagonal), (ch, (diag, up))| {
+                let substitution = diag + usize::from(current != *ch);
+                let value = substitution.min(*left + 1).min(up + 1);
+                *left = value;
+                *diagonal = *up;
+                Some(value)
+            },
+        );
+
+    once(row_index + 1).chain(cells).collect()
+}
+
+/// Computes the Levenshtein (edit) distance between two strings.
+///
+/// # Arguments
+///
+/// * `a` - Source string.
+/// * `b` - Target string.
+///
+/// # Returns
+///
+/// Minimum number of single-character insertions, deletions, or substitutions
+/// needed to turn `a` into `b`.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert_eq!(levenshtein("orangutn", "orangutan"), 1);
+/// assert_eq!(levenshtein("", "abc"), 3);
+/// ```
+pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
+    let candidate: Vec<char> = b.chars().collect();
+    let initial: Vec<usize> = (0..=candidate.len()).collect();
+
+    a.chars()
+        .enumerate()
+        .fold(initial, |previous, (index, ch)| {
+            next_row(&previous, ch, &candidate, index)
+        })
+        .last()
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Returns `true` when `input` is a plausible misspelling of `candidate`.
+///
+/// # Arguments
+///
+/// * `input` - Normalized user keyword.
+/// * `candidate` - Normalized word taken from the searchable text.
+///
+/// # Returns
+///
+/// `true` when the word is long enough, starts with the same character, has a
+/// compatible length, and stays within the edit limit from [`max_edits`].
+///
+/// # Example
+///
+/// ```rust,ignore
+/// assert!(is_near_match("orangutn", "orangutan"));
+/// assert!(!is_near_match("tgr", "tiger"));
+/// assert!(!is_near_match("xangutan", "orangutan"));
+/// ```
+pub(crate) fn is_near_match(input: &str, candidate: &str) -> bool {
+    let input = input.trim();
+    let candidate = candidate.trim();
+    let limit = max_edits(candidate);
+
+    if limit == 0 || input.chars().count() < 4 {
+        return false;
+    }
+    if input.chars().next() != candidate.chars().next() {
+        return false;
+    }
+    if input.chars().count().abs_diff(candidate.chars().count()) > limit {
+        return false;
+    }
+
+    levenshtein(input, candidate) <= limit
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_common::{orangutan, rafflesia, SpeciesBuilder};
     use crate::types::{CitesAppendix, IucnStatus, Kingdom, ProtectionStatus, SpeciesOrigin};
+
+    #[test]
+    fn levenshtein_handles_classic_cases() {
+        assert_eq!(levenshtein("kitten", "sitting"), 3);
+        assert_eq!(levenshtein("orangutn", "orangutan"), 1);
+        assert_eq!(levenshtein("", "abc"), 3);
+        assert_eq!(levenshtein("abc", ""), 3);
+        assert_eq!(levenshtein("", ""), 0);
+        assert_eq!(levenshtein("sama", "sama"), 0);
+    }
+
+    #[test]
+    fn edit_limits_follow_word_length() {
+        assert_eq!(max_edits("tgr"), 0);
+        assert_eq!(max_edits("tiger"), 1);
+        assert_eq!(max_edits("orangutan"), 2);
+    }
+
+    #[test]
+    fn near_match_accepts_common_misspellings() {
+        assert!(is_near_match("orangutn", "orangutan"));
+        assert!(is_near_match("tigr", "tiger"));
+        assert!(is_near_match("bekantn", "bekantan"));
+        assert!(is_near_match("  orangutn  ", "orangutan"));
+    }
+
+    #[test]
+    fn near_match_rejects_short_tokens_and_other_first_letters() {
+        assert!(!is_near_match("tgr", "tiger"));
+        assert!(!is_near_match("xangutan", "orangutan"));
+        assert!(!is_near_match("orang", "orangutan"));
+        assert!(!is_near_match("badak", "bekantan"));
+    }
 
     #[test]
     fn eq_text_handles_unicode_and_whitespace() {

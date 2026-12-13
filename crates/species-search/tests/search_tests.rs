@@ -222,3 +222,63 @@ fn test_normal_matching_query_completes_without_panic() {
         "Hasil harus terurut descending berdasarkan skor relevansi"
     );
 }
+
+#[test]
+fn test_typo_query_matches_close_scientific_name() {
+    let all_species = sample_dataset();
+
+    let results = species_search::search("orangutn", &all_species);
+
+    assert!(
+        !results.is_empty(),
+        "Typo 'orangutn' harus tetap menemukan Orangutan"
+    );
+    assert_eq!(
+        results[0].0.scientific_name, "Pongo pygmaeus",
+        "Hasil teratas untuk typo 'orangutn' harus Pongo pygmaeus"
+    );
+    assert!(
+        results.iter().all(|(_, score)| *score > 0.0),
+        "Setiap hasil typo harus punya skor positif"
+    );
+}
+
+#[test]
+fn test_typo_query_matches_common_name() {
+    let all_species = sample_dataset();
+
+    let results = species_search::search("tigr", &all_species);
+
+    assert_eq!(
+        results.first().map(|(species, _)| species.scientific_name.as_str()),
+        Some("Panthera tigris"),
+        "Typo 'tigr' harus menemukan Panthera tigris via nama umum 'Tiger'"
+    );
+}
+
+#[test]
+fn test_exact_match_ranks_above_typo_match() {
+    let all_species = sample_dataset();
+
+    let exact = species_search::search("orangutan", &all_species);
+    let typo = species_search::search("orangutn", &all_species);
+
+    assert!(
+        exact[0].1 > typo[0].1,
+        "Exact match ({}) harus lebih tinggi dari typo match ({})",
+        exact[0].1,
+        typo[0].1
+    );
+}
+
+#[test]
+fn test_short_tokens_are_not_fuzzy_matched() {
+    let all_species = sample_dataset();
+
+    let results = species_search::search("tgr", &all_species);
+
+    assert!(
+        results.is_empty(),
+        "Token < 4 huruf tidak boleh ikut toleransi typo"
+    );
+}
