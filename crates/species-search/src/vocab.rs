@@ -107,17 +107,19 @@ pub(crate) struct Vocabulary {
 }
 
 fn insert_unique<T>(
-    map: &mut HashMap<String, T>,
+    map: HashMap<String, T>,
     key: String,
     value: T,
     line_number: usize,
-) -> Result<(), String> {
+) -> Result<HashMap<String, T>, String> {
     if map.contains_key(&key) {
         return Err(format!("baris {line_number}: alias duplikat `{key}`"));
     }
 
-    map.insert(key, value);
-    Ok(())
+    Ok(map
+        .into_iter()
+        .chain(std::iter::once((key, value)))
+        .collect())
 }
 
 fn parse_bool(value: &str, line_number: usize) -> Result<bool, String> {
@@ -131,19 +133,18 @@ fn parse_bool(value: &str, line_number: usize) -> Result<bool, String> {
 }
 
 fn parse_raw_vocabulary(contents: &str) -> Result<RawVocabulary, String> {
-    let mut raw = RawVocabulary::default();
-    let mut current_section: Option<String> = None;
-    let mut seen_sections = HashSet::new();
-
-    contents
-        .lines()
-        .enumerate()
-        .try_for_each(|(index, original_line)| -> Result<(), String> {
+    let (raw, _, seen_sections) = contents.lines().enumerate().try_fold(
+        (
+            RawVocabulary::default(),
+            None::<String>,
+            HashSet::<String>::new(),
+        ),
+        |(raw, current_section, seen_sections), (index, original_line)| {
             let line_number = index + 1;
             let line = original_line.trim().trim_start_matches('\u{feff}').trim();
 
             if line.is_empty() || line.starts_with('#') {
-                return Ok(());
+                return Ok((raw, current_section, seen_sections));
             }
 
             if line.starts_with('[') && line.ends_with(']') {
@@ -155,9 +156,12 @@ fn parse_raw_vocabulary(contents: &str) -> Result<RawVocabulary, String> {
                     ));
                 }
 
-                current_section = Some(section.clone());
-                seen_sections.insert(section);
-                return Ok(());
+                let seen_sections = seen_sections
+                    .into_iter()
+                    .chain(std::iter::once(section.clone()))
+                    .collect();
+
+                return Ok((raw, Some(section), seen_sections));
             }
 
             let section = current_section
@@ -170,6 +174,7 @@ fn parse_raw_vocabulary(contents: &str) -> Result<RawVocabulary, String> {
                 })?;
 
                 let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+
                 let token = token.trim().to_lowercase();
 
                 if words.is_empty() || token.is_empty() {
@@ -178,8 +183,16 @@ fn parse_raw_vocabulary(contents: &str) -> Result<RawVocabulary, String> {
                     ));
                 }
 
-                raw.phrases.push(PhraseRule { words, token });
-                return Ok(());
+                let raw = RawVocabulary {
+                    phrases: raw
+                        .phrases
+                        .into_iter()
+                        .chain(std::iter::once(PhraseRule { words, token }))
+                        .collect(),
+                    ..raw
+                };
+
+                return Ok((raw, current_section, seen_sections));
             }
 
             let (key, value) = line.split_once('=').ok_or_else(|| {
@@ -195,47 +208,84 @@ fn parse_raw_vocabulary(contents: &str) -> Result<RawVocabulary, String> {
                 ));
             }
 
-            match section {
-                "iucn" => insert_unique(&mut raw.iucn, key, value.to_owned(), line_number)?,
-                "cites" => insert_unique(&mut raw.cites, key, value.to_owned(), line_number)?,
-                "cites_prefixed" => {
-                    insert_unique(&mut raw.cites_prefixed, key, value.to_owned(), line_number)?
-                }
-                "p106" => insert_unique(&mut raw.p106, key, value.to_owned(), line_number)?,
-                "booleans" => insert_unique(
-                    &mut raw.booleans,
-                    key,
-                    parse_bool(value, line_number)?,
-                    line_number,
-                )?,
-                "verified_keywords" => insert_unique(
-                    &mut raw.verified_keywords,
-                    key,
-                    parse_bool(value, line_number)?,
-                    line_number,
-                )?,
-                "species_type" => {
-                    insert_unique(&mut raw.species_type, key, value.to_owned(), line_number)?
-                }
-                "kingdom" => insert_unique(&mut raw.kingdom, key, value.to_owned(), line_number)?,
-                "class" => insert_unique(&mut raw.class, key, value.to_owned(), line_number)?,
-                "prefixes" => insert_unique(
-                    &mut raw.prefixes,
-                    key,
-                    value
-                        .parse::<PrefixField>()
-                        .map_err(|error| format!("baris {line_number}: {error}"))?,
-                    line_number,
-                )?,
+            let raw = match section {
+                "iucn" => RawVocabulary {
+                    iucn: insert_unique(raw.iucn, key, value.to_owned(), line_number)?,
+                    ..raw
+                },
+                "cites" => RawVocabulary {
+                    cites: insert_unique(raw.cites, key, value.to_owned(), line_number)?,
+                    ..raw
+                },
+                "cites_prefixed" => RawVocabulary {
+                    cites_prefixed: insert_unique(
+                        raw.cites_prefixed,
+                        key,
+                        value.to_owned(),
+                        line_number,
+                    )?,
+                    ..raw
+                },
+                "p106" => RawVocabulary {
+                    p106: insert_unique(raw.p106, key, value.to_owned(), line_number)?,
+                    ..raw
+                },
+                "booleans" => RawVocabulary {
+                    booleans: insert_unique(
+                        raw.booleans,
+                        key,
+                        parse_bool(value, line_number)?,
+                        line_number,
+                    )?,
+                    ..raw
+                },
+                "verified_keywords" => RawVocabulary {
+                    verified_keywords: insert_unique(
+                        raw.verified_keywords,
+                        key,
+                        parse_bool(value, line_number)?,
+                        line_number,
+                    )?,
+                    ..raw
+                },
+                "species_type" => RawVocabulary {
+                    species_type: insert_unique(
+                        raw.species_type,
+                        key,
+                        value.to_owned(),
+                        line_number,
+                    )?,
+                    ..raw
+                },
+                "kingdom" => RawVocabulary {
+                    kingdom: insert_unique(raw.kingdom, key, value.to_owned(), line_number)?,
+                    ..raw
+                },
+                "class" => RawVocabulary {
+                    class: insert_unique(raw.class, key, value.to_owned(), line_number)?,
+                    ..raw
+                },
+                "prefixes" => RawVocabulary {
+                    prefixes: insert_unique(
+                        raw.prefixes,
+                        key,
+                        value
+                            .parse::<PrefixField>()
+                            .map_err(|error| format!("baris {line_number}: {error}"))?,
+                        line_number,
+                    )?,
+                    ..raw
+                },
                 _ => {
                     return Err(format!(
                         "baris {line_number}: entri tidak sesuai section `{section}`"
                     ));
                 }
-            }
+            };
 
-            Ok(())
-        })?;
+            Ok((raw, current_section, seen_sections))
+        },
+    )?;
 
     let missing: Vec<&str> = REQUIRED_SECTIONS
         .iter()
