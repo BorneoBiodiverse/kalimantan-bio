@@ -5,7 +5,7 @@
 //! - Extract set similarity evidence for habitats and characteristics.
 //! - Assemble complete evidence vectors for pairs of species.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use kalimantanbio_shared::{
     collections::{jaccard_similarity, set_intersection},
@@ -74,8 +74,11 @@ pub(crate) fn set_evidence(
         };
     }
 
-    let mut shared_values: Vec<String> = set_intersection(a, b).into_iter().collect();
-    shared_values.sort();
+    let shared_values: Vec<String> = set_intersection(a, b)
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
 
     AttributeEvidence {
         attribute: kind,
