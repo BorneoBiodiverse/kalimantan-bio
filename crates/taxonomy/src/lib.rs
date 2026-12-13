@@ -52,9 +52,6 @@ pub use crate::distribution::summarize_taxonomic_distribution;
 /// Resolve a scientific name (synonym or accepted name) to its accepted name and synonyms.
 pub use crate::synonyms::resolve_scientific_name;
 
-/// Returns built-in dummy synonym records aligned with the shared fixtures.
-pub use crate::synonyms::dummy_synonym_records;
-
 /// Placeholder id in [`Taxonomy`] for a rank that is not in the lineage.
 ///
 /// [`Taxonomy`] stores ids as plain `u64` (not `Option<u64>`), so "absent" must be
