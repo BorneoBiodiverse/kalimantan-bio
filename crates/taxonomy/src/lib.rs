@@ -20,196 +20,44 @@ pub mod synonyms;
 pub mod taxonomictree;
 pub mod types;
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Borrow;
+use std::collections::HashMap;
 
-use kalimantanbio_shared::core::{Observation, Species, TaxonomicRank, Taxonomy};
+use kalimantanbio_shared::core::{Species, TaxonomicRank, Taxonomy};
 
 use crate::ingestion::{parse_species, parse_taxons, validate_hierarchy};
 use crate::taxonomictree::{build_taxonomy_map, get_lineage};
 use crate::types::{
-    BioDataInput, DiversityStats, ExplorationReport, GapReport, NameResolution, PipelineError,
-    RawSpeciesRecord, SynonymRecord, Taxon, TaxonExploration, TaxonId, TaxonNode,
-    TaxonomicDistribution, UnderrepresentedTaxon,
+    BioDataInput, ExplorationReport, PipelineError, RawSpeciesRecord, Taxon, TaxonId,
 };
 
 /// Build the full taxonomic tree with the species count of every node.
-///
-/// # Arguments
-///
-/// * `taxons` - Validated taxon nodes (see [`ingestion::parse_taxons`]).
-/// * `species` - The species dataset used for the counts.
-///
-/// # Returns
-///
-/// The root nodes with their nested children, sorted by name.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let tree = build_taxonomy_tree(&taxons, &species);
-/// ```
-pub fn build_taxonomy_tree(taxons: &[Taxon], species: &[Species]) -> Vec<TaxonNode> {
-    taxonomictree::build_taxonomy_tree(taxons, species)
-}
+pub use crate::taxonomictree::build_taxonomy_tree;
 
 /// Explore one taxon: lineage, direct children, species and diversity.
-///
-/// # Arguments
-///
-/// * `target` - The taxon the user selected.
-/// * `taxons` - Validated taxon nodes.
-/// * `species` - The species dataset to search.
-///
-/// # Returns
-///
-/// `Some(TaxonExploration)` when the taxon exists, otherwise `None`.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let view = explore_taxon(&TaxonId(2), &taxons, &species);
-/// ```
-pub fn explore_taxon(
-    target: &TaxonId,
-    taxons: &[Taxon],
-    species: &[Species],
-) -> Option<TaxonExploration> {
-    explorer::explore_taxon(target, taxons, species)
-}
+pub use crate::explorer::explore_taxon;
 
 /// Find families and genera that exist but have few species in the dataset.
-///
-/// # Arguments
-///
-/// * `species` - The species dataset.
-/// * `max_species` - Highest species count that still counts as poorly represented.
-///
-/// # Returns
-///
-/// Poorly represented families and genera, fewest species first.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let sparse = find_underrepresented_taxa(&species, 2);
-/// ```
-pub fn find_underrepresented_taxa(
-    species: &[Species],
-    max_species: usize,
-) -> Vec<UnderrepresentedTaxon> {
-    gap_analysis::find_underrepresented_taxa(species, max_species)
-}
+pub use crate::gap_analysis::find_underrepresented_taxa;
 
 /// Find the reference genera that are missing from the platform dataset.
-///
-/// This measures *absence* only: a genus that is present with very few species
-/// is not flagged. The coverage score is the share of reference genera found in
-/// the dataset.
-///
-/// # Arguments
-///
-/// * `our_genera` - Genera present in the platform dataset.
-/// * `reference_genera` - Genera expected from the reference taxonomy.
-///
-/// # Returns
-///
-/// Missing taxa (sorted alphabetically) and the coverage score.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let report = analyze_taxonomic_gap(&our_genera, &reference_genera);
-/// ```
-pub fn analyze_taxonomic_gap(
-    our_genera: &HashSet<String>,
-    reference_genera: &HashSet<String>,
-) -> GapReport {
-    gap_analysis::analyze_taxonomic_gap(our_genera, reference_genera)
-}
+pub use crate::gap_analysis::analyze_taxonomic_gap;
 
 /// Calculate diversity statistics for a species list.
-///
-/// # Arguments
-///
-/// * `species_subset` - The species dataset.
-///
-/// # Returns
-///
-/// Family/genus/species counts and endemic species count.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let stats = calculate_diversity(&species);
-/// ```
-pub fn calculate_diversity(species_subset: &[Species]) -> DiversityStats {
-    diversity::calculate_diversity(species_subset)
-}
+pub use crate::diversity::calculate_diversity;
 
 /// Summarize geographic distribution of a taxonomic group across regions.
-///
-/// # Arguments
-///
-/// * `taxon_name` - Optional taxon name (any rank, case-insensitive); `None` summarizes all species.
-/// * `species` - The species dataset.
-/// * `observations` - Observation records with province and regency information.
-///
-/// # Returns
-///
-/// A [`TaxonomicDistribution`] with per-province species and observation counts.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let summary = summarize_taxonomic_distribution(Some("Hominidae"), &species, &observations);
-/// ```
-pub fn summarize_taxonomic_distribution(
-    taxon_name: Option<&str>,
-    species: &[Species],
-    observations: &[Observation],
-) -> TaxonomicDistribution {
-    distribution::summarize_taxonomic_distribution(taxon_name, species, observations)
-}
+pub use crate::distribution::summarize_taxonomic_distribution;
 
 /// Resolve a scientific name (synonym or accepted name) to its accepted name and synonyms.
-///
-/// # Arguments
-///
-/// * `query` - The scientific name to look up.
-/// * `species` - The species dataset.
-/// * `synonyms` - Explicit synonym-to-accepted-name mappings.
-///
-/// # Returns
-///
-/// `Some(NameResolution)` when matched, otherwise `None`.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let resolved = resolve_scientific_name("Simia pygmaeus", &species, &synonyms);
-/// ```
-pub fn resolve_scientific_name(
-    query: &str,
-    species: &[Species],
-    synonyms: &[SynonymRecord],
-) -> Option<NameResolution> {
-    synonyms::resolve_scientific_name(query, species, synonyms)
-}
+pub use crate::synonyms::resolve_scientific_name;
 
-/// Returns built-in dummy synonym records aligned with the shared fixtures.
+/// Placeholder id in [`Taxonomy`] for a rank that is not in the lineage.
 ///
-/// # Returns
-///
-/// Sample [`SynonymRecord`] mappings for development and testing.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let synonyms = dummy_synonym_records();
-/// ```
-pub fn dummy_synonym_records() -> Vec<SynonymRecord> {
-    synonyms::dummy_synonym_records()
-}
+/// [`Taxonomy`] stores ids as plain `u64` (not `Option<u64>`), so "absent" must be
+/// one reserved value. Real taxon ids must never use it; [`generate_taxonomy_report`]
+/// rejects any taxon with this id.
+const MISSING_TAXON_ID: u64 = 0;
 
 /// Generate the full taxonomy exploration report.
 ///
@@ -234,6 +82,14 @@ pub fn generate_taxonomy_report(input: &BioDataInput) -> Result<ExplorationRepor
     let taxons = parse_taxons(&input.raw_taxons)?;
     let raw_species = parse_species(&input.raw_species)?;
 
+    // ID 0 dipakai sebagai penanda "tidak ada" di Taxonomy, jadi tidak boleh dipakai takson asli.
+    if let Some(taxon) = taxons.iter().find(|taxon| taxon.id.0 == MISSING_TAXON_ID) {
+        return Err(PipelineError::Validation(format!(
+            "Taxon {} uses id {MISSING_TAXON_ID}, which is reserved for a missing rank",
+            taxon.name
+        )));
+    }
+
     if !validate_hierarchy(&taxons) {
         return Err(PipelineError::Validation(
             "Taxonomy hierarchy is invalid: a taxon refers to a missing parent or forms a cycle"
@@ -243,11 +99,8 @@ pub fn generate_taxonomy_report(input: &BioDataInput) -> Result<ExplorationRepor
 
     // Tahap 2: struktur pohon dan pencarian takson berdasarkan ID.
     let taxonomy_map = build_taxonomy_map(&taxons);
-    let taxon_by_id: HashMap<TaxonId, Taxon> = taxons
-        .iter()
-        .cloned()
-        .map(|taxon| (taxon.id, taxon))
-        .collect();
+    let taxon_by_id: HashMap<TaxonId, &Taxon> =
+        taxons.iter().map(|taxon| (taxon.id, taxon)).collect();
 
     // Penghubung: RawSpeciesRecord -> Species (tipe yang dibutuhkan Tahap 3).
     let species = raw_species
@@ -282,12 +135,13 @@ pub fn generate_taxonomy_report(input: &BioDataInput) -> Result<ExplorationRepor
 /// lineage. Kingdom, phylum, class and order are filled from the lineage when present
 /// (otherwise left empty), and every field that the analytics never read
 /// (common name, description, IUCN status, ...) stays empty.
-fn to_species(
+fn to_species<T: Borrow<Taxon>>(
     raw: &RawSpeciesRecord,
-    taxon_by_id: &HashMap<TaxonId, Taxon>,
+    taxon_by_id: &HashMap<TaxonId, T>,
 ) -> Result<Species, PipelineError> {
-    let genus = taxon_by_id
+    let genus: &Taxon = taxon_by_id
         .get(&raw.genus_id)
+        .map(Borrow::<Taxon>::borrow)
         .filter(|taxon| taxon.rank == TaxonomicRank::Genus)
         .ok_or_else(|| {
             PipelineError::Parse(format!(
@@ -349,17 +203,22 @@ fn to_species(
     })
 }
 
-/// Returns the `(id, name)` of the lineage entry with the given rank, or `(0, "")` when absent.
+/// Returns the `(id, name)` of the lineage entry with the given rank.
+///
+/// When the lineage has no taxon of that rank, returns
+/// `(MISSING_TAXON_ID, "")`, because [`Taxonomy`] has no `Option` fields.
 fn lineage_entry(lineage: &[Taxon], rank: TaxonomicRank) -> (u64, String) {
     lineage
         .iter()
         .find(|taxon| taxon.rank == rank)
         .map(|taxon| (taxon.id.0, taxon.name.clone()))
-        .unwrap_or_default()
+        .unwrap_or((MISSING_TAXON_ID, String::new()))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::types::RawTaxonRecord;
 
@@ -598,11 +457,8 @@ mod tests {
 
     fn sample_domain() -> (Vec<Taxon>, Vec<Species>) {
         let taxons = parse_taxons(&sample_taxons()).unwrap();
-        let by_id: HashMap<TaxonId, Taxon> = taxons
-            .iter()
-            .cloned()
-            .map(|taxon| (taxon.id, taxon))
-            .collect();
+        let by_id: HashMap<TaxonId, &Taxon> =
+            taxons.iter().map(|taxon| (taxon.id, taxon)).collect();
         let species = parse_species(&sample_species())
             .unwrap()
             .iter()
@@ -725,5 +581,28 @@ mod tests {
             .endemic_families
             .iter()
             .all(|taxon| taxon.rank == TaxonomicRank::Family));
+    }
+
+    #[test]
+    fn test_generate_taxonomy_report_rejects_reserved_taxon_id() {
+        let mut input = sample_input();
+        input
+            .raw_taxons
+            .push(raw_taxon(0, "Zero", TaxonomicRank::Genus, Some(2)));
+
+        assert!(matches!(
+            generate_taxonomy_report(&input),
+            Err(PipelineError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn test_species_without_order_gets_missing_id() {
+        let (_, species) = sample_domain();
+
+        // Sample lineage: Plantae > family > genus, tanpa Phylum/Class/Order.
+        assert_eq!(species[0].taxonomy.order_id, MISSING_TAXON_ID);
+        assert!(species[0].taxonomy.order.is_empty());
+        assert_eq!(species[0].taxonomy.kingdom_id, 1);
     }
 }
