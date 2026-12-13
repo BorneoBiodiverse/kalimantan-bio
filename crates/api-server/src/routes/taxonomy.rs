@@ -17,8 +17,7 @@ use kalimantanbio_shared::core::{Observation, Species, TaxonomicRank};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use taxonomy::types::{
-    BioDataInput, ExplorationReport, RawSpeciesRecord, RawTaxonRecord, SynonymRecord, Taxon,
-    TaxonId, TaxonNode,
+    BioDataInput, ExplorationReport, RawSpeciesRecord, RawTaxonRecord, Taxon, TaxonId, TaxonNode,
 };
 use taxonomy::{
     analyze_taxonomic_gap, build_taxonomy_tree, calculate_diversity, explore_taxon,
@@ -823,47 +822,6 @@ pub async fn get_distribution(
     Ok(Json(json!({ "status": "success", "data": summary })))
 }
 
-/// Demo synonym mappings used until a production nomenclature source is wired.
-fn demo_synonym_records() -> Vec<SynonymRecord> {
-    let record = |synonym: &str, accepted: &str, note: &str| SynonymRecord {
-        synonym_name: synonym.to_string(),
-        accepted_name: accepted.to_string(),
-        source_note: Some(note.to_string()),
-    };
-    vec![
-        record(
-            "Simia pygmaeus",
-            "Pongo pygmaeus",
-            "Linnaeus, 1760 (dummy fixture)",
-        ),
-        record(
-            "Simia satyrus",
-            "Pongo pygmaeus",
-            "Historical synonym (dummy fixture)",
-        ),
-        record(
-            "Pongo pygmaeus abelii",
-            "Pongo abelii",
-            "Former subspecies rank (dummy fixture)",
-        ),
-        record(
-            "Felis tigris",
-            "Panthera tigris",
-            "Linnaeus, 1758 (dummy fixture)",
-        ),
-        record(
-            "Neofelis nebulosa diardi",
-            "Neofelis diardi",
-            "Former subspecies rank (dummy fixture)",
-        ),
-        record(
-            "Rafflesia titan",
-            "Rafflesia arnoldii",
-            "Historical synonym (dummy fixture)",
-        ),
-    ]
-}
-
 /// `GET /api/v1/taxonomy/synonyms`
 ///
 /// Resolves a scientific name (historical synonym or accepted name) to its
@@ -898,17 +856,17 @@ pub async fn get_synonyms(
         ));
     }
     let species = snapshot(&state).await?;
-    let synonyms = demo_synonym_records();
+    let synonyms = taxonomy::dummy_synonym_records();
     let resolved = resolve_scientific_name(&params.name, &species, &synonyms).ok_or_else(|| {
-        error(
-            StatusCode::NOT_FOUND,
-            "name_not_found",
-            format!(
-                "no accepted name or synonym recorded for '{}'",
-                params.name.trim()
-            ),
-        )
-    })?;
+            error(
+                StatusCode::NOT_FOUND,
+                "name_not_found",
+                format!(
+                    "no accepted name or synonym recorded for '{}'",
+                    params.name.trim()
+                ),
+            )
+        })?;
     Ok(Json(json!({
         "status": "success",
         "data": resolved,

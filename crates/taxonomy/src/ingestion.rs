@@ -56,9 +56,17 @@ pub fn parse_taxons(raw: &[RawTaxonRecord]) -> Result<Vec<Taxon>, PipelineError>
         ));
     }
 
-    // Duplicate detection: a HashSet keeps only unique IDs.
-    let unique_ids: HashSet<_> = raw.iter().map(|record| record.id).collect();
-    let has_duplicate_id = unique_ids.len() != raw.len();
+    // Functional duplicate detection using fold and HashSet
+    let (has_duplicate_id, _) = raw.iter().fold(
+        (false, HashSet::new()),
+        |(duplicate_found, mut seen), record| {
+            if duplicate_found || !seen.insert(record.id) {
+                (true, seen)
+            } else {
+                (false, seen)
+            }
+        },
+    );
 
     if has_duplicate_id {
         return Err(PipelineError::Validation(
@@ -106,8 +114,10 @@ pub fn parse_taxons(raw: &[RawTaxonRecord]) -> Result<Vec<Taxon>, PipelineError>
 ///     id: 101,
 ///     scientific_name: "Pongo pygmaeus".to_string(),
 ///     genus_id: TaxonId(5),
-///     species_type: "Endemic".to_string(),   // <- tambahkan baris ini
 /// }];
+/// let species = parse_species(&raw).unwrap();
+/// assert_eq!(species.len(), 1);
+/// ```
 pub fn parse_species(raw: &[RawSpeciesRecord]) -> Result<Vec<RawSpeciesRecord>, PipelineError> {
     if raw.is_empty() {
         return Err(PipelineError::Empty(
@@ -132,8 +142,16 @@ pub fn parse_species(raw: &[RawSpeciesRecord]) -> Result<Vec<RawSpeciesRecord>, 
     }
 
     // Check for duplicate species IDs
-    let unique_ids: HashSet<_> = raw.iter().map(|record| record.id).collect();
-    let has_duplicate_id = unique_ids.len() != raw.len();
+    let (has_duplicate_id, _) = raw.iter().fold(
+        (false, HashSet::new()),
+        |(duplicate_found, mut seen), record| {
+            if duplicate_found || !seen.insert(record.id) {
+                (true, seen)
+            } else {
+                (false, seen)
+            }
+        },
+    );
 
     if has_duplicate_id {
         return Err(PipelineError::Validation(
@@ -201,9 +219,10 @@ pub fn validate_hierarchy(taxons: &[Taxon]) -> bool {
     let all_ids: HashSet<TaxonId> = taxons.iter().map(|t| t.id).collect();
 
     // Check for orphan nodes: parent_id exists but is not in all_ids
-    let has_orphan = taxons
-        .iter()
-        .any(|t| t.parent_id.is_some_and(|pid| !all_ids.contains(&pid)));
+    let has_orphan = taxons.iter().any(|t| match t.parent_id {
+        Some(pid) => !all_ids.contains(&pid),
+        None => false,
+    });
 
     if has_orphan {
         return false;
@@ -219,15 +238,20 @@ pub fn validate_hierarchy(taxons: &[Taxon]) -> bool {
     let parent_map: std::collections::HashMap<TaxonId, Option<TaxonId>> =
         taxons.iter().map(|t| (t.id, t.parent_id)).collect();
 
-    // Pure cycle detection: walk up the parent chain from each taxon.
-    // A chain without a cycle can never be longer than the number of taxa.
+    // Pure cycle detection for each taxon node
     let has_cycle = taxons.iter().any(|start_taxon| {
-        std::iter::successors(Some(start_taxon.id), |id| {
-            parent_map.get(id).copied().flatten()
-        })
-        .take(taxons.len() + 1)
-        .count()
-            > taxons.len()
+        let mut visited_in_path = HashSet::new();
+        let mut current_id = Some(start_taxon.id);
+
+        while let Some(id) = current_id {
+            if !visited_in_path.insert(id) {
+                // Cycle detected
+                return true;
+            }
+            current_id = parent_map.get(&id).copied().flatten();
+        }
+
+        false
     });
 
     !has_cycle
