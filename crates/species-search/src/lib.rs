@@ -8,11 +8,11 @@
 //! Public API: [`search`], [`recommend_related_queries`], [`parse_query`], and
 //! the typed filter domain enums exported from [`types`].
 
-pub mod parser;
-pub mod types;
 pub(crate) mod filter;
+pub mod parser;
 pub(crate) mod recommendation;
 pub(crate) mod scoring;
+pub mod types;
 pub(crate) mod vocab;
 
 #[cfg(test)]

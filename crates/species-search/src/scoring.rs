@@ -217,7 +217,9 @@ pub(crate) fn score_species(
     weights: &ScoringWeights,
 ) -> f64 {
     let has_text = !filters.free_text.is_empty();
-    let has_taxonomy = taxonomy_checks(species, filters).iter().any(Option::is_some);
+    let has_taxonomy = taxonomy_checks(species, filters)
+        .iter()
+        .any(Option::is_some);
     let has_conservation = conservation_checks(species, filters)
         .iter()
         .any(Option::is_some);
@@ -298,11 +300,11 @@ mod tests {
     #[test]
     fn text_is_case_insensitive_and_zero_without_keywords() {
         assert_eq!(score_text_match(&orangutan(), &with_text(&["PONGO"])), 1.0);
-        assert_eq!(score_text_match(&orangutan(), &QueryFilters::default()), 0.0);
         assert_eq!(
-            score_text_match(&orangutan(), &with_text(&["xyz123"])),
+            score_text_match(&orangutan(), &QueryFilters::default()),
             0.0
         );
+        assert_eq!(score_text_match(&orangutan(), &with_text(&["xyz123"])), 0.0);
     }
 
     #[test]

@@ -300,7 +300,9 @@ pub fn clouded_leopard() -> Species {
 pub fn rafflesia() -> Species {
     SpeciesBuilder::new(5, "Rafflesia arnoldii")
         .common_name("Corpse Flower")
-        .description("World's largest individual flower, parasitic plant endemic to Sumatra and Borneo.")
+        .description(
+            "World's largest individual flower, parasitic plant endemic to Sumatra and Borneo.",
+        )
         .species_type("Endemic")
         .iucn("CR")
         .cites("-")

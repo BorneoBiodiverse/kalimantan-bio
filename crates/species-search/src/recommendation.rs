@@ -29,7 +29,7 @@ use kalimantanbio_shared::text::normalize_text;
 
 use crate::filter::eq_text;
 use crate::parser::{
-    normalize_class, normalize_cites, normalize_iucn, normalize_kingdom, normalize_p106,
+    normalize_cites, normalize_class, normalize_iucn, normalize_kingdom, normalize_p106,
     normalize_species_type,
 };
 use crate::types::{ParseEnumError, ProtectionStatus, QueryFilters};
@@ -525,11 +525,7 @@ pub(crate) fn generate_candidate_queries(filters: &QueryFilters, attrs: &[String
                 .then(|| attribute_fragment(attr))
                 .flatten()
         })
-        .filter(|fragment| {
-            !context
-                .iter()
-                .any(|existing| eq_text(existing, fragment))
-        })
+        .filter(|fragment| !context.iter().any(|existing| eq_text(existing, fragment)))
         .flat_map(|fragment| {
             (!context_query.is_empty())
                 .then(|| format!("{context_query} {fragment}"))
@@ -581,7 +577,7 @@ fn text_preservation(query: &str, filters: &QueryFilters) -> f64 {
 }
 
 /// Parses a `field:value` word from a candidate query using the shared external
-/// prefix vocabulary from `config/vocabulary.json`.
+/// prefix vocabulary from `config/vocabulary.txt`.
 ///
 /// Ensures Stage 4 scoring agrees 100% with Stage 1 parsing on all prefix aliases
 /// (`kelas:`, `kerajaan:`, `perlindungan:`, `status:`, etc.).
@@ -601,7 +597,10 @@ fn text_preservation(query: &str, filters: &QueryFilters) -> f64 {
 /// ```
 fn structured_token(token: &str) -> Option<(FilterField, String)> {
     let (prefix, value) = token.split_once(':')?;
-    let prefix_field = vocabulary().prefixes.get(&normalize_text(prefix)).copied()?;
+    let prefix_field = vocabulary()
+        .prefixes
+        .get(&normalize_text(prefix))
+        .copied()?;
 
     match prefix_field {
         PrefixField::Iucn => Some((
@@ -904,10 +903,7 @@ mod tests {
 
         assert_eq!(
             candidates,
-            vec![
-                "class:mammalia iucn:cr".to_string(),
-                "iucn:cr".to_string()
-            ]
+            vec!["class:mammalia iucn:cr".to_string(), "iucn:cr".to_string()]
         );
     }
 
@@ -918,9 +914,7 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(
-            generate_candidate_queries(&filters, &["family:hominidae".to_string()]).is_empty()
-        );
+        assert!(generate_candidate_queries(&filters, &["family:hominidae".to_string()]).is_empty());
     }
 
     #[test]
@@ -993,10 +987,7 @@ mod tests {
             attribute_alignment("kelas:mamalia perlindungan:bebas", &filters),
             1.0
         );
-        assert_eq!(
-            attribute_alignment("kelas:aves", &filters),
-            0.0
-        );
+        assert_eq!(attribute_alignment("kelas:aves", &filters), 0.0);
     }
 
     #[test]

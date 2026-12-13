@@ -9,7 +9,7 @@ Dokumen ini mencatat seluruh arsitektur yang telah dirancang untuk Modul 1, pera
 - **Crate**: `crates/species-search`
 - **Cabang Git Aktif**: `module1/fix/revisian-modul-1`
 - **Status Saat Ini**: **Implementasi Pure Functional & Revisi Audit Selesai**
-- Seluruh file modul (`types.rs`, `vocab.rs`, `parser.rs`, `filter.rs`, `scoring.rs`, `recommendation.rs`, `lib.rs`) menggunakan *pure functional pipelines*, domain enum bertipe kuat, serta kamus statis eksternal `config/vocabulary.json`.
+- Seluruh file modul (`types.rs`, `vocab.rs`, `parser.rs`, `filter.rs`, `scoring.rs`, `recommendation.rs`, `lib.rs`) menggunakan *pure functional pipelines*, domain enum bertipe kuat, serta kamus eksternal `config/vocabulary.txt` yang dimuat saat runtime.
 - Sumber data runtime berasal dari PostgreSQL (`kalimantanbio_shared::db`), sedangkan unit & integration test memakai in-memory `SpeciesBuilder` tanpa file JSON database.
 
 ---
@@ -36,9 +36,9 @@ Pekerjaan Modul 1 dipecah menjadi 5 bagian terpisah untuk mencegah *merge confli
 - **`QueryFilters`**: Wadah untuk menyimpan kriteria filter. Menggunakan `Option<T>` dengan domain enum untuk atribut tertutup, `Option<String>` untuk rank taksonomi terbuka dari DB (`class`, `order`, `family`, `genus`), serta `Vec<String>` untuk kata kunci teks bebas.
 - **`ScoringWeights`**: Menentukan persentase pengaruh tiap kriteria (50% kecocokan teks, 30% taksonomi, 20% status konservasi).
 
-### B. Tahap 1: `src/parser.rs` & `config/vocabulary.json`
+### B. Tahap 1: `src/parser.rs` & `config/vocabulary.txt`
 - Fungsi utama: `pub fn extract_filters(tokens: &[String]) -> QueryFilters` dan `pub fn parse_query(raw_query: &str) -> QueryFilters`
-- Kamus sinonim multi-bahasa, alias prefix (`kelas:`, `status:`, `perlindungan:`, dll.), dan frasa multi-kata dimuat sekali dari `config/vocabulary.json` (`OnceLock`).
+- Kamus sinonim multi-bahasa, alias prefix (`kelas:`, `status:`, `perlindungan:`, dll.), dan frasa multi-kata dimuat sekali dari `config/vocabulary.txt` menggunakan `OnceLock`. File dapat diedit tanpa kompilasi ulang, tetapi aplikasi harus dimulai ulang agar perubahan dimuat.
 - Menggunakan `struct QueryFilters` langsung dengan *monoid fold* (`merge_filters`) dan domain enum di dalamnya, serta rekursi/iterator murni tanpa `mut`, `while`, atau `for`.
 
 ### C. Tahap 2: `src/filter.rs` (Anggota 2)

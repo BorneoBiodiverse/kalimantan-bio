@@ -102,7 +102,7 @@ pub struct QueryFilters {
 }
 ```
 
-Closed vocabularies (`IucnStatus`, `CitesAppendix`, `ProtectionStatus`, `SpeciesOrigin`, `Kingdom`) are typed enums; open taxonomic ranks (`class`, `order`, `family`, `genus`) remain `String` because they come from PostgreSQL. Static query aliases and phrases live in `config/vocabulary.json` (`OnceLock`-cached).
+Closed vocabularies (`IucnStatus`, `CitesAppendix`, `ProtectionStatus`, `SpeciesOrigin`, `Kingdom`) are typed enums; open taxonomic ranks (`class`, `order`, `family`, `genus`) remain `String` because they come from PostgreSQL. Query aliases and phrases live in the external text file `config/vocabulary.txt`, loaded once and cached with `OnceLock`. The file is read at application initialization; changes require an application restart.
 
 ---
 

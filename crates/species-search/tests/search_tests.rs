@@ -142,7 +142,10 @@ fn test_db_synced_bebas_not_listed_and_invasive_values() {
 fn test_filter_by_verification_flag() {
     let all_species = sample_dataset();
 
-    assert_eq!(species_search::search("terverifikasi", &all_species).len(), 5);
+    assert_eq!(
+        species_search::search("terverifikasi", &all_species).len(),
+        5
+    );
     assert!(species_search::search("verified:false", &all_species).is_empty());
 }
 

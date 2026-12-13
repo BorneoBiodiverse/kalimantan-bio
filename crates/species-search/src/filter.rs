@@ -293,7 +293,11 @@ pub(crate) fn filter_species<'a>(
 ) -> Vec<&'a Species> {
     species_list
         .iter()
-        .filter(|species| PREDICATES.iter().all(|predicate| predicate(species, filters)))
+        .filter(|species| {
+            PREDICATES
+                .iter()
+                .all(|predicate| predicate(species, filters))
+        })
         .collect()
 }
 

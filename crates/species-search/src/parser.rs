@@ -2,7 +2,7 @@
 //!
 //! Converts raw search tokens directly into [`QueryFilters`] structs using pure
 //! functional transformations, monoid folding (`merge_filters`), and a static
-//! external vocabulary loaded once from `config/vocabulary.json`.
+//! external vocabulary loaded once from `config/vocabulary.txt`.
 //!
 //! Supported `key:value` prefixes (`iucn:`, `status:`, `p106:`, `protection:`,
 //! `perlindungan:`, `type:`, `species_type:`, `origin:`, `tipe:`, `asal:`,
@@ -31,7 +31,7 @@ use crate::vocab::{vocabulary, PrefixField};
 ///
 /// # Returns
 ///
-/// `Some(IucnStatus)` when recognized by `config/vocabulary.json`, otherwise `None`.
+/// `Some(IucnStatus)` when recognized by `config/vocabulary.txt`, otherwise `None`.
 ///
 /// # Example
 ///
@@ -67,11 +67,11 @@ pub(crate) fn normalize_iucn(val: &str) -> Option<IucnStatus> {
 pub(crate) fn normalize_cites(val: &str, allow_short: bool) -> Option<CitesAppendix> {
     let key = normalize_text(val);
     let vocab = vocabulary();
-    vocab
-        .cites
-        .get(&key)
-        .copied()
-        .or_else(|| allow_short.then(|| vocab.cites_prefixed.get(&key).copied()).flatten())
+    vocab.cites.get(&key).copied().or_else(|| {
+        allow_short
+            .then(|| vocab.cites_prefixed.get(&key).copied())
+            .flatten()
+    })
 }
 
 /// Maps a raw origin alias (e.g. `"endemik"`, `"asli"`) to [`SpeciesOrigin`].
@@ -82,7 +82,7 @@ pub(crate) fn normalize_cites(val: &str, allow_short: bool) -> Option<CitesAppen
 ///
 /// # Returns
 ///
-/// `Some(SpeciesOrigin)` when recognized in `config/vocabulary.json`, otherwise `None`.
+/// `Some(SpeciesOrigin)` when recognized in `config/vocabulary.txt`, otherwise `None`.
 ///
 /// # Example
 ///
@@ -140,7 +140,7 @@ pub(crate) fn normalize_p106(val: &str, allow_bool: bool) -> Option<ProtectionSt
 ///
 /// # Returns
 ///
-/// `Some(Kingdom)` when recognized in `config/vocabulary.json`, otherwise `None`.
+/// `Some(Kingdom)` when recognized in `config/vocabulary.txt`, otherwise `None`.
 ///
 /// # Example
 ///
@@ -159,7 +159,7 @@ pub(crate) fn normalize_kingdom(val: &str) -> Option<Kingdom> {
 ///
 /// # Returns
 ///
-/// `Some(canonical_class)` when listed in `config/vocabulary.json`, otherwise `None`.
+/// `Some(canonical_class)` when listed in `config/vocabulary.txt`, otherwise `None`.
 ///
 /// # Example
 ///
@@ -221,7 +221,10 @@ fn capitalize(value: &str) -> String {
 /// assert_eq!(f.p106, Some(ProtectionStatus::Dilindungi));
 /// ```
 fn parse_prefixed_token(prefix: &str, value: &str) -> Option<QueryFilters> {
-    let field = vocabulary().prefixes.get(&normalize_text(prefix)).copied()?;
+    let field = vocabulary()
+        .prefixes
+        .get(&normalize_text(prefix))
+        .copied()?;
 
     match field {
         PrefixField::Iucn => normalize_iucn(value).map(|iucn| QueryFilters {
@@ -402,7 +405,7 @@ fn lookup_keyword(token: &str) -> Option<QueryFilters> {
 /// Classifies an individual token directly into a [`QueryFilters`] struct.
 ///
 /// Evaluates `key:value` prefix syntax first (using the shared prefix contract in
-/// `config/vocabulary.json`), then standalone vocabulary keywords, and finally falls
+/// `config/vocabulary.txt`), then standalone vocabulary keywords, and finally falls
 /// back to `QueryFilters { free_text: vec![token.to_string()], ..Default::default() }`.
 ///
 /// # Arguments
@@ -456,7 +459,7 @@ fn starts_with_phrase(tokens: &[String], phrase: &[String]) -> bool {
             .all(|(word, token)| normalize_text(token) == *word)
 }
 
-/// Recursively collapses known multi-word phrases from `config/vocabulary.json`
+/// Recursively collapses known multi-word phrases from `config/vocabulary.txt`
 /// into single hyphenated tokens without mutation or imperative loops.
 ///
 /// The longest matching phrase at the current position wins; non-matching tokens
@@ -818,14 +821,8 @@ mod tests {
 
     #[test]
     fn test_punctuation_does_not_break_phrases() {
-        assert_eq!(
-            parse_query("hampir terancam,").iucn,
-            Some(IucnStatus::Nt)
-        );
-        assert_eq!(
-            parse_query("punah di alam!").iucn,
-            Some(IucnStatus::Ew)
-        );
+        assert_eq!(parse_query("hampir terancam,").iucn, Some(IucnStatus::Nt));
+        assert_eq!(parse_query("punah di alam!").iucn, Some(IucnStatus::Ew));
     }
 
     #[test]
@@ -853,10 +850,7 @@ mod tests {
     fn test_natural_language_aliases_match_prefixed_form() {
         assert_eq!(parse_query("menyusui").class, Some("Mammalia".to_string()));
         assert_eq!(parse_query("melata").class, Some("Reptilia".to_string()));
-        assert_eq!(
-            parse_query("konifer").class,
-            Some("Pinopsida".to_string())
-        );
+        assert_eq!(parse_query("konifer").class, Some("Pinopsida".to_string()));
         assert_eq!(
             parse_query("kelas:menyusui").class,
             Some("Mammalia".to_string())
