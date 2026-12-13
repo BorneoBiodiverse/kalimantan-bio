@@ -15,13 +15,6 @@ use kalimantanbio_shared::{
 
 use crate::types::{AttributeEvidence, AttributeKind};
 
-/// Canonical order of evidence evaluation.
-pub(crate) const EVIDENCE_ORDER: [AttributeKind; 3] = [
-    AttributeKind::Taxonomy,
-    AttributeKind::Habitat,
-    AttributeKind::Characteristic,
-];
-
 /// Mengekstrak bukti kesamaan taksonomi dari dua taksonomi yang dinormalisasi.
 ///
 /// Hanya tingkat orde, famili, dan genus yang dibandingkan. Tingkat dianggap

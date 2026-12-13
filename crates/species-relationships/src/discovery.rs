@@ -47,7 +47,7 @@ pub(crate) fn explain_relationship(
 fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWeights) -> String {
     match evidence.attribute {
         AttributeKind::Taxonomy => {
-            let weight = weights.weight(AttributeKind::Taxonomy);
+            let weight = weights.taxonomy;
             match evidence.similarity {
                 Some(sim) if sim > FLOAT_TOLERANCE => {
                     let contrib = sim * weight;
@@ -73,13 +73,11 @@ fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWei
             }
         }
         AttributeKind::Habitat => {
-            format_set_explanation("habitat", evidence, weights.weight(AttributeKind::Habitat))
+            format_set_explanation("habitat", evidence, weights.habitat)
         }
-        AttributeKind::Characteristic => format_set_explanation(
-            "karakteristik",
-            evidence,
-            weights.weight(AttributeKind::Characteristic),
-        ),
+        AttributeKind::Characteristic => {
+            format_set_explanation("karakteristik", evidence, weights.characteristic)
+        }
     }
 }
 
