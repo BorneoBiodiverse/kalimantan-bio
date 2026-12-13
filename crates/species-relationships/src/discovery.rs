@@ -249,15 +249,15 @@ fn compare_related(
     }
 }
 
-/// Mengurutkan rekomendasi secara fungsional murni dengan partisi rekursif
-/// berpusat pada pivot.
+/// Mengurutkan kandidat yang lolos filter secara fungsional murni dengan
+/// partisi rekursif berpusat pada pivot tengah.
 ///
-/// Pivot tengah menjaga pembagian seimbang pada input yang sudah terurut dan
-/// pada input terbalik, sehingga memori yang dibuat tetap wajar pada kandidat
-/// berjumlah kecil (`query.limit` maksimum 50).
+/// Pengurutan dijalankan sebelum pemotongan `query.limit`, dan pivot tengah
+/// menjaga pembagian tetap seimbang pada input terurut maupun terbalik sehingga
+/// kedalaman rekursi tetap wajar untuk skala dataset biodiversitas.
 ///
-/// Karena [`compare_related`] selalu membandingkan `total` dan terikat
-/// `species.id` yang unik, urutan hasilnya sama dengan pengurutan stabil
+/// Karena [`compare_related`] membandingkan skor dengan tie-break `species.id`
+/// yang unik, urutan hasilnya deterministik dan identik dengan pengurutan
 /// berbasis aturan yang sama.
 fn sort_related(items: &[RelatedSpecies], prioritize_taxonomy: bool) -> Vec<RelatedSpecies> {
     if items.len() <= 1 {
@@ -724,5 +724,56 @@ mod tests {
             "Higher total score ranks #1 when filtering by habitat"
         );
         assert_eq!(ranked[1].species.id, 10);
+    }
+
+    #[test]
+    fn rank_related_sorts_multi_tier_and_tie_breaks_recursively() {
+        let make_item = |id: SpeciesId, total: f64, affinity: Option<&str>| {
+            let mut species = scenario_one()[1].clone();
+            species.id = id;
+            RelatedSpecies {
+                species,
+                score: RelationshipScore {
+                    total,
+                    coverage: 1.0,
+                    evidence: Vec::new(),
+                },
+                explanations: Vec::new(),
+                taxonomic_affinity: affinity.map(str::to_string),
+            }
+        };
+
+        let items = vec![
+            make_item(30, 0.90, Some("order")),
+            make_item(15, 0.95, None),
+            make_item(50, 0.50, Some("genus")),
+            make_item(20, 0.60, Some("family")),
+            make_item(10, 0.50 + 1e-10, Some("genus")),
+            make_item(40, 0.85, Some("family")),
+        ];
+
+        let query_all = RelationshipQuery {
+            species_id: 1,
+            min_score: 0.0,
+            limit: 10,
+            required_basis: None,
+        };
+        let ranked_ids: Vec<SpeciesId> = rank_related(items.clone(), &query_all)
+            .into_iter()
+            .map(|item| item.species.id)
+            .collect();
+        assert_eq!(ranked_ids, vec![10, 50, 40, 20, 30, 15]);
+
+        let query_limited = RelationshipQuery {
+            species_id: 1,
+            min_score: 0.0,
+            limit: 4,
+            required_basis: None,
+        };
+        let limited_ids: Vec<SpeciesId> = rank_related(items, &query_limited)
+            .into_iter()
+            .map(|item| item.species.id)
+            .collect();
+        assert_eq!(limited_ids, vec![10, 50, 40, 20]);
     }
 }
