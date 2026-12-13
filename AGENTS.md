@@ -53,7 +53,7 @@ Root workspace `Cargo.toml`: `resolver = "2"`, edition 2021, workspace deps:
 - `serde` (1, `derive`)
 - `serde_json` (1)
 - `axum` (0.7)
-- `sqlx` (0.7, `runtime-tokio-rustls`, `postgres`)
+- `sqlx` (0.8, `runtime-tokio-rustls`, `postgres`)
 - `tower-http` (0.5, `cors`)
 - `thiserror` (1)
 

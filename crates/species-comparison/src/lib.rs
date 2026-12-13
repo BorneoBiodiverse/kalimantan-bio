@@ -24,8 +24,7 @@ use std::collections::HashSet;
 use kalimantanbio_shared::core::{Observation, Species};
 
 pub(crate) use crate::validation::{
-    build_observations_map, fetch_observations_for_species, fetch_species_by_ids, validate_query,
-    MAX_SPECIES, MIN_SPECIES,
+    build_observations_map, fetch_species_by_ids, validate_query, MAX_SPECIES, MIN_SPECIES,
 };
 
 /// Compute the similarity between two species across all dimensions.
@@ -80,26 +79,6 @@ pub fn calculate_pair_similarity(
 /// ```rust,ignore
 /// let result = compare_species(&query, &species, &observations)?;
 /// ```
-/// Run a multi-species comparison query.
-///
-/// Validates the query, builds the attribute matrix, determines shared and
-/// unique attributes, computes pairwise similarities, and produces a summary.
-///
-/// # Arguments
-///
-/// * `query` - The comparison query containing 2 to 10 species IDs.
-/// * `species` - The full species dataset.
-/// * `observations` - The observation dataset.
-///
-/// # Returns
-///
-/// A complete [`ComparisonResult`] or a [`ModuleError`] on validation failure.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// let result = compare_species(&query, &species, &observations)?;
-/// ```
 pub fn compare_species(
     query: &ComparisonQuery,
     species: &[Species],
@@ -127,134 +106,20 @@ pub fn compare_species(
     let scores = crate::scoring::calculate_all_pairs(&selected, &obs_map, &weights);
 
     // 7. Human-readable summary.
-    let summary =
-        crate::summary::build_summary(&matrix, &shared, &unique, &distinguishing, &scores);
-
-    Ok(ComparisonResult {
+    let mut result = ComparisonResult {
         query: query.clone(),
         attribute_matrix: matrix,
         shared_attributes: shared,
         unique_attributes: unique,
         distinguishing_characteristics: distinguishing,
         similarity_scores: scores,
-        summary,
-    })
+        summary: String::new(),
+    };
+    result.summary = crate::summary::generate_summary(&result);
+
+    Ok(result)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::matrix::build_attribute_row;
-
-    fn fixture_species() -> Vec<Species> {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../shared/fixtures/species.json"
-        );
-        let raw = std::fs::read_to_string(path).expect("species fixture must be readable");
-        serde_json::from_str(&raw).expect("species fixture must deserialize")
-    }
-
-    fn fixture_observations() -> Vec<Observation> {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../shared/fixtures/observations.json"
-        );
-        let raw = std::fs::read_to_string(path).expect("observations fixture must be readable");
-        serde_json::from_str(&raw).expect("observations fixture must deserialize")
-    }
-
-    #[test]
-    fn calculate_pair_similarity_delegates_to_scoring() {
-        let species = fixture_species();
-        let a = &species[0];
-        let b = &species[1];
-        let weights = ScoringWeights::default();
-        let kab_a = HashSet::from([6201, 6202]);
-        let kab_b = HashSet::from([6201]);
-
-        let score = calculate_pair_similarity(a, b, &kab_a, &kab_b, &weights);
-        assert_eq!(score.species_a_id, a.id);
-        assert_eq!(score.species_b_id, b.id);
-        assert!(score.total_score >= 0.0 && score.total_score <= 1.0);
-    }
-
-    #[test]
-    fn the_pongo_pair_shares_exactly_one_regency() {
-        let species = fixture_species();
-        let observations = fixture_observations();
-        let selected = fetch_species_by_ids(&[1, 3], &species).expect("both ids exist");
-
-        let map = build_observations_map(&selected, &observations);
-        let overlap: HashSet<u64> = map[&1].intersection(&map[&3]).copied().collect();
-
-        assert_eq!(
-            overlap,
-            HashSet::from([6201]),
-            "the Jaccard dimension needs a partial overlap, not an identical set"
-        );
-    }
-
-    #[test]
-    fn attribute_row_uses_shared_taxonomy_path_for_pongo() {
-        let species = fixture_species();
-        let observations = fixture_observations();
-
-        let pongo = species
-            .iter()
-            .find(|s| s.id == 1)
-            .expect("species 1 (Pongo pygmaeus) must exist");
-
-        let pongo_observations = fetch_observations_for_species(pongo.id, &observations);
-        let row = build_attribute_row(pongo, &pongo_observations);
-
-        assert_eq!(
-            row.taxonomy_path,
-            "Animalia > Chordata > Mammalia > Primates > Hominidae > Pongo"
-        );
-    }
-
-    #[test]
-    fn compare_species_full_pipeline_on_fixture_pair() {
-        let species = fixture_species();
-        let observations = fixture_observations();
-
-        let query = ComparisonQuery {
-            species_ids: vec![1, 3],
-        };
-        let result = compare_species(&query, &species, &observations).expect("comparison succeeds");
-
-        assert_eq!(result.query.species_ids, vec![1, 3]);
-        assert_eq!(result.attribute_matrix.len(), 2);
-        assert_eq!(result.attribute_matrix[0].species_id, 1);
-        assert_eq!(result.attribute_matrix[1].species_id, 3);
-        assert_eq!(result.similarity_scores.len(), 1);
-        assert!(result.similarity_scores[0].total_score >= 0.0);
-        assert!(result.similarity_scores[0].total_score <= 1.0);
-        assert!(!result.summary.is_empty());
-    }
-
-    #[test]
-    fn compare_species_rejects_unknown_species_id() {
-        let species = fixture_species();
-        let observations = fixture_observations();
-
-        let query = ComparisonQuery {
-            species_ids: vec![1, 999],
-        };
-        let err = compare_species(&query, &species, &observations).unwrap_err();
-        assert!(matches!(err, ModuleError::SpeciesNotFound(999)));
-    }
-
-    #[test]
-    fn compare_species_rejects_too_few_species() {
-        let species = fixture_species();
-        let observations = fixture_observations();
-
-        let query = ComparisonQuery {
-            species_ids: vec![1],
-        };
-        let err = compare_species(&query, &species, &observations).unwrap_err();
-        assert!(matches!(err, ModuleError::InvalidQuery(_)));
-    }
-}
+#[path = "tests/lib_tests.rs"]
+mod tests;

@@ -1155,7 +1155,6 @@ dependencies = [
  "kalimantanbio-shared",
  "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
