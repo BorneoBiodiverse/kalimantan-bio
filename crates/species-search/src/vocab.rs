@@ -1,8 +1,8 @@
-//! Vocabulary eksternal untuk pencarian spesies.
-//!
-//! Vocabulary dibaca dari config/vocabulary.txt saat pertama kali dibutuhkan.
-//! File dapat diedit tanpa compile ulang; aplikasi perlu dimulai ulang
-//! agar perubahan file dimuat kembali.
+// Vocabulary eksternal untuk pencarian spesies.
+//
+// Vocabulary dibaca dari config/vocabulary.txt saat pertama kali dibutuhkan.
+// File dapat diedit tanpa compile ulang; aplikasi perlu dimulai ulang
+// agar perubahan file dimuat kembali.
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -135,102 +135,107 @@ fn parse_raw_vocabulary(contents: &str) -> Result<RawVocabulary, String> {
     let mut current_section: Option<String> = None;
     let mut seen_sections = HashSet::new();
 
-    for (index, original_line) in contents.lines().enumerate() {
-        let line_number = index + 1;
-        let line = original_line.trim().trim_start_matches('\u{feff}').trim();
+    contents
+        .lines()
+        .enumerate()
+        .try_for_each(|(index, original_line)| -> Result<(), String> {
+            let line_number = index + 1;
+            let line = original_line.trim().trim_start_matches('\u{feff}').trim();
 
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-
-        if line.starts_with('[') && line.ends_with(']') {
-            let section = line[1..line.len() - 1].trim().to_ascii_lowercase();
-
-            if !REQUIRED_SECTIONS.contains(&section.as_str()) {
-                return Err(format!(
-                    "baris {line_number}: section tidak dikenal `{section}`"
-                ));
+            if line.is_empty() || line.starts_with('#') {
+                return Ok(());
             }
 
-            current_section = Some(section.clone());
-            seen_sections.insert(section);
-            continue;
-        }
+            if line.starts_with('[') && line.ends_with(']') {
+                let section = line[1..line.len() - 1].trim().to_ascii_lowercase();
 
-        let section = current_section
-            .as_deref()
-            .ok_or_else(|| format!("baris {line_number}: entri ditemukan sebelum section"))?;
+                if !REQUIRED_SECTIONS.contains(&section.as_str()) {
+                    return Err(format!(
+                        "baris {line_number}: section tidak dikenal `{section}`"
+                    ));
+                }
 
-        if section == "phrases" {
-            let (words, token) = line.split_once("=>").ok_or_else(|| {
-                format!("baris {line_number}: format phrase harus `kata => token`")
+                current_section = Some(section.clone());
+                seen_sections.insert(section);
+                return Ok(());
+            }
+
+            let section = current_section
+                .as_deref()
+                .ok_or_else(|| format!("baris {line_number}: entri ditemukan sebelum section"))?;
+
+            if section == "phrases" {
+                let (words, token) = line.split_once("=>").ok_or_else(|| {
+                    format!("baris {line_number}: format phrase harus `kata => token`")
+                })?;
+
+                let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+                let token = token.trim().to_lowercase();
+
+                if words.is_empty() || token.is_empty() {
+                    return Err(format!(
+                        "baris {line_number}: phrase dan token tidak boleh kosong"
+                    ));
+                }
+
+                raw.phrases.push(PhraseRule { words, token });
+                return Ok(());
+            }
+
+            let (key, value) = line.split_once('=').ok_or_else(|| {
+                format!("baris {line_number}: format alias harus `alias = nilai`")
             })?;
 
-            let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
-            let token = token.trim().to_lowercase();
+            let key = key.trim().to_lowercase();
+            let value = value.trim();
 
-            if words.is_empty() || token.is_empty() {
+            if key.is_empty() || value.is_empty() {
                 return Err(format!(
-                    "baris {line_number}: phrase dan token tidak boleh kosong"
+                    "baris {line_number}: alias dan nilai tidak boleh kosong"
                 ));
             }
 
-            raw.phrases.push(PhraseRule { words, token });
-            continue;
-        }
-
-        let (key, value) = line
-            .split_once('=')
-            .ok_or_else(|| format!("baris {line_number}: format alias harus `alias = nilai`"))?;
-
-        let key = key.trim().to_lowercase();
-        let value = value.trim();
-
-        if key.is_empty() || value.is_empty() {
-            return Err(format!(
-                "baris {line_number}: alias dan nilai tidak boleh kosong"
-            ));
-        }
-
-        match section {
-            "iucn" => insert_unique(&mut raw.iucn, key, value.to_owned(), line_number)?,
-            "cites" => insert_unique(&mut raw.cites, key, value.to_owned(), line_number)?,
-            "cites_prefixed" => {
-                insert_unique(&mut raw.cites_prefixed, key, value.to_owned(), line_number)?
+            match section {
+                "iucn" => insert_unique(&mut raw.iucn, key, value.to_owned(), line_number)?,
+                "cites" => insert_unique(&mut raw.cites, key, value.to_owned(), line_number)?,
+                "cites_prefixed" => {
+                    insert_unique(&mut raw.cites_prefixed, key, value.to_owned(), line_number)?
+                }
+                "p106" => insert_unique(&mut raw.p106, key, value.to_owned(), line_number)?,
+                "booleans" => insert_unique(
+                    &mut raw.booleans,
+                    key,
+                    parse_bool(value, line_number)?,
+                    line_number,
+                )?,
+                "verified_keywords" => insert_unique(
+                    &mut raw.verified_keywords,
+                    key,
+                    parse_bool(value, line_number)?,
+                    line_number,
+                )?,
+                "species_type" => {
+                    insert_unique(&mut raw.species_type, key, value.to_owned(), line_number)?
+                }
+                "kingdom" => insert_unique(&mut raw.kingdom, key, value.to_owned(), line_number)?,
+                "class" => insert_unique(&mut raw.class, key, value.to_owned(), line_number)?,
+                "prefixes" => insert_unique(
+                    &mut raw.prefixes,
+                    key,
+                    value
+                        .parse::<PrefixField>()
+                        .map_err(|error| format!("baris {line_number}: {error}"))?,
+                    line_number,
+                )?,
+                _ => {
+                    return Err(format!(
+                        "baris {line_number}: entri tidak sesuai section `{section}`"
+                    ));
+                }
             }
-            "p106" => insert_unique(&mut raw.p106, key, value.to_owned(), line_number)?,
-            "booleans" => insert_unique(
-                &mut raw.booleans,
-                key,
-                parse_bool(value, line_number)?,
-                line_number,
-            )?,
-            "verified_keywords" => insert_unique(
-                &mut raw.verified_keywords,
-                key,
-                parse_bool(value, line_number)?,
-                line_number,
-            )?,
-            "species_type" => {
-                insert_unique(&mut raw.species_type, key, value.to_owned(), line_number)?
-            }
-            "kingdom" => insert_unique(&mut raw.kingdom, key, value.to_owned(), line_number)?,
-            "class" => insert_unique(&mut raw.class, key, value.to_owned(), line_number)?,
-            "prefixes" => insert_unique(
-                &mut raw.prefixes,
-                key,
-                value
-                    .parse::<PrefixField>()
-                    .map_err(|error| format!("baris {line_number}: {error}"))?,
-                line_number,
-            )?,
-            _ => {
-                return Err(format!(
-                    "baris {line_number}: entri tidak sesuai section `{section}`"
-                ));
-            }
-        }
-    }
+
+            Ok(())
+        })?;
 
     let missing: Vec<&str> = REQUIRED_SECTIONS
         .iter()
