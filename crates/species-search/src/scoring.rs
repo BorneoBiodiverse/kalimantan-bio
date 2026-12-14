@@ -1,57 +1,131 @@
-//! Stage 3 — Relevance Scoring.
+//! Tahap 3 — Penilaian Relevansi (*Relevance Scoring*).
 //!
-//! Evaluates candidate species matching filter criteria and calculates a composite
-//! relevance score using weighted attribute matching.
-//!
-//! Every function in this stage is **pure**: the output depends only on the
-//! arguments, nothing is mutated, and no I/O is performed. The composite score
-//! is built by composing small scorers (`score_text_match`,
-//! `score_taxonomy_match`, `score_conservation_match`) and handing the result to
-//! the shared [`combine_weighted_scores`].
+//! Mengevaluasi kandidat spesies yang lolos filter dan menghitung skor relevansi
+//! komposit menggunakan pembobotan atribut. Seluruh fungsi bersifat murni (*pure*),
+//! berbagi pemeriksaan taksonomi & konservasi dari Tahap 2 (`filter`), serta
+//! mengevaluasi komponen skor secara *lazy* agar penilai yang tidak aktif tidak dijalankan.
 
 use kalimantanbio_shared::core::Species;
 use kalimantanbio_shared::scoring::combine_weighted_scores;
+use kalimantanbio_shared::text::normalize_text;
 
+use crate::filter::{conservation_checks, is_near_match, taxonomy_checks};
 use crate::types::{QueryFilters, ScoringWeights};
 
-/// Score for a keyword that appears as a whole word in a scientific/common name.
+/// Skor saat kata kunci cocok sebagai kata utuh pada nama ilmiah/nama umum.
 const NAME_WORD_SCORE: f64 = 1.0;
-/// Score for a keyword that only appears as a fragment of a name (e.g. "orang" in "orangutan").
+/// Skor saat kata kunci cocok sebagai potongan substring pada nama (mis. `"orang"` di `"orangutan"`).
 const NAME_SUBSTRING_SCORE: f64 = 0.8;
-/// Score for a keyword that only appears in the free-text description.
+/// Skor saat kata kunci cocok lewat toleransi typo pada nama (mis. `"orangutn"`).
+const NAME_TYPO_SCORE: f64 = 0.6;
+/// Skor saat kata kunci hanya muncul pada paragraf deskripsi.
 const DESCRIPTION_SCORE: f64 = 0.4;
+/// Skor saat kata kunci cocok lewat toleransi typo pada deskripsi.
+const DESCRIPTION_TYPO_SCORE: f64 = 0.2;
 
-/// Returns `true` when `word` is one of the alphanumeric words of `text_lower`.
+/// Memeriksa apakah `word` muncul sebagai satu kata alfanumerik utuh pada `text_lower`.
+///
+/// # Argumen
+///
+/// * `text_lower` - Teks ternormalisasi huruf kecil yang diperiksa.
+/// * `word` - Kata kunci ternormalisasi yang dicari sebagai kata utuh.
+///
+/// # Nilai Kembalian
+///
+/// `true` jika `word` cocok persis dengan salah satu kata utuh pada `text_lower`.
+///
+/// # Contoh
+///
+/// ```rust,ignore
+/// assert!(contains_word("pongo pygmaeus", "pongo"));
+/// assert!(!contains_word("orangutan", "orang"));
+/// ```
 fn contains_word(text_lower: &str, word: &str) -> bool {
     text_lower
         .split(|c: char| !c.is_alphanumeric())
         .any(|w| w == word)
 }
 
-/// Scores a single keyword against a species (0.0, 0.4, 0.8 or 1.0).
+/// Memeriksa apakah `word` merupakan typo yang wajar dari salah satu kata di `text_lower`.
 ///
-/// Names are weighted above the description, and a whole-word match is weighted
-/// above a partial one.
+/// # Argumen
+///
+/// * `text_lower` - Teks ternormalisasi huruf kecil yang diperiksa.
+/// * `word` - Kata kunci ternormalisasi.
+///
+/// # Nilai Kembalian
+///
+/// `true` jika ada token alfanumerik yang berada dalam batas jarak edit [`is_near_match`].
+///
+/// # Contoh
+///
+/// ```rust,ignore
+/// assert!(contains_near_word("orangutan kalimantan", "orangutn"));
+/// assert!(!contains_near_word("orangutan kalimantan", "tgr"));
+/// ```
+fn contains_near_word(text_lower: &str, word: &str) -> bool {
+    text_lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|candidate| is_near_match(word, candidate))
+}
+
+/// Menilai kecocokan satu kata kunci terhadap satu spesies (`0.0`, `0.2`, `0.4`, `0.6`, `0.8`, atau `1.0`).
+///
+/// Nama berbobot lebih tinggi dari deskripsi, kata utuh mengalahkan substring,
+/// dan kecocokan eksak/substring selalu mengalahkan kecocokan typo.
+///
+/// # Argumen
+///
+/// * `species` - Kandidat data spesies.
+/// * `keyword` - Kata kunci teks bebas mentah.
+///
+/// # Nilai Kembalian
+///
+/// Skor pada himpunan `{0.0, 0.2, 0.4, 0.6, 0.8, 1.0}`.
+///
+/// # Contoh
+///
+/// ```rust,ignore
+/// assert_eq!(score_keyword(&orangutan, "orangutan"), 1.0);
+/// ```
 fn score_keyword(species: &Species, keyword: &str) -> f64 {
-    let keyword = keyword.to_lowercase();
+    let keyword = normalize_text(keyword);
     let names = [
-        species.scientific_name.to_lowercase(),
-        species.common_name.to_lowercase(),
+        normalize_text(&species.scientific_name),
+        normalize_text(&species.common_name),
     ];
+    let description = normalize_text(&species.description);
 
     if names.iter().any(|name| contains_word(name, &keyword)) {
         NAME_WORD_SCORE
     } else if names.iter().any(|name| name.contains(&keyword)) {
         NAME_SUBSTRING_SCORE
-    } else if species.description.to_lowercase().contains(&keyword) {
+    } else if names.iter().any(|name| contains_near_word(name, &keyword)) {
+        NAME_TYPO_SCORE
+    } else if description.contains(&keyword) {
         DESCRIPTION_SCORE
+    } else if contains_near_word(&description, &keyword) {
+        DESCRIPTION_TYPO_SCORE
     } else {
         0.0
     }
 }
 
-/// Mean of the constraints that were actually specified (`Some`), where `Some(true)`
-/// counts as 1.0 and `Some(false)` as 0.0. Returns 0.0 when nothing was specified.
+/// Menghitung rata-rata pemeriksaan `Some` yang terpenuhi (`Some(true)` = `1.0`, `Some(false)` = `0.0`).
+///
+/// # Argumen
+///
+/// * `checks` - Irisan hasil pemeriksaan boolean opsional.
+///
+/// # Nilai Kembalian
+///
+/// Rasio pemenuhan dalam rentang `0.0..=1.0`, atau `0.0` jika semua elemen `None`.
+///
+/// # Contoh
+///
+/// ```rust,ignore
+/// assert_eq!(fraction_satisfied(&[Some(true), Some(false), None]), 0.5);
+/// ```
 fn fraction_satisfied(checks: &[Option<bool>]) -> f64 {
     let (satisfied, total) = checks
         .iter()
@@ -67,30 +141,22 @@ fn fraction_satisfied(checks: &[Option<bool>]) -> f64 {
     }
 }
 
-/// Case-insensitive comparison of an optional filter value with a species field.
-fn eq_filter(filter: &Option<String>, value: &str) -> Option<bool> {
-    filter
-        .as_ref()
-        .map(|wanted| wanted.eq_ignore_ascii_case(value))
-}
-
-/// Scores the text relevance of a species against query keywords.
+/// Menghitung skor relevansi teks spesies terhadap seluruh kata kunci pada `filters`.
 ///
-/// Gives higher priority to matches found in scientific or common names
-/// compared to matches occurring only within free-text descriptions.
-/// Each keyword is scored independently (whole-word name match = 1.0,
-/// partial name match = 0.8, description match = 0.4, no match = 0.0) and the
-/// final score is the mean over all keywords.
+/// # Argumen
 ///
-/// # Arguments
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri aktif yang memuat kata kunci teks bebas.
 ///
-/// * `species` - The candidate species record.
-/// * `filters` - The active query filters containing keywords.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// Skor ternormalisasi antara `0.0` dan `1.0` (`0.0` jika tidak ada kata kunci teks bebas).
 ///
-/// A normalized text match score between 0.0 and 1.0. Returns 0.0 when the
-/// query has no free-text keywords.
+/// # Contoh
+///
+/// ```rust,ignore
+/// let skor = score_text_match(&orangutan, &filters);
+/// ```
 pub(crate) fn score_text_match(species: &Species, filters: &QueryFilters) -> f64 {
     if filters.free_text.is_empty() {
         return 0.0;
@@ -105,127 +171,102 @@ pub(crate) fn score_text_match(species: &Species, filters: &QueryFilters) -> f64
     total / filters.free_text.len() as f64
 }
 
-/// Scores the taxonomic relevance of a species.
+/// Menghitung skor relevansi taksonomi spesies menggunakan [`taxonomy_checks`] bersama.
 ///
-/// Evaluates matching precision across taxonomic levels: the score is the
-/// fraction of specified taxonomic constraints that the species satisfies.
-/// Both ID constraints (`kingdom_id`, `class_id`) and name constraints
-/// (`kingdom`, `class`, `order`, `family`, `genus`) are considered, because
-/// natural-language queries such as `mamalia` only produce a class *name*.
+/// # Argumen
 ///
-/// # Arguments
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri aktif yang memuat kriteria taksonomi.
 ///
-/// * `species` - The candidate species record.
-/// * `filters` - The active query filters containing taxonomic constraints.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// Skor ternormalisasi antara `0.0` dan `1.0` (`0.0` jika tidak ada filter taksonomi).
 ///
-/// A normalized taxonomy score between 0.0 and 1.0. Returns 0.0 when the query
-/// has no taxonomic constraints.
+/// # Contoh
+///
+/// ```rust,ignore
+/// let skor = score_taxonomy_match(&orangutan, &filters);
+/// ```
 pub(crate) fn score_taxonomy_match(species: &Species, filters: &QueryFilters) -> f64 {
-    fraction_satisfied(&[
-        filters
-            .kingdom_id
-            .map(|id| id == species.taxonomy.kingdom_id),
-        filters.class_id.map(|id| id == species.taxonomy.class_id),
-        eq_filter(&filters.kingdom, &species.taxonomy.kingdom),
-        eq_filter(&filters.class, &species.taxonomy.class),
-        eq_filter(&filters.order, &species.taxonomy.order),
-        eq_filter(&filters.family, &species.taxonomy.family),
-        eq_filter(&filters.genus, &species.taxonomy.genus),
-    ])
+    fraction_satisfied(&taxonomy_checks(species, filters))
 }
 
-/// Scores conservation status alignment between query and species attributes.
+/// Menghitung skor kesesuaian status konservasi menggunakan [`conservation_checks`] bersama.
 ///
-/// The score is the fraction of specified conservation constraints (IUCN
-/// category, CITES appendix, P.106 protection status) that the species
-/// satisfies. Comparison is case-insensitive.
+/// # Argumen
 ///
-/// # Arguments
+/// * `species` - Kandidat data spesies.
+/// * `filters` - Filter kueri aktif yang memuat kriteria konservasi.
 ///
-/// * `species` - The candidate species record.
-/// * `filters` - The active query filters containing conservation constraints.
+/// # Nilai Kembalian
 ///
-/// # Returns
+/// Skor ternormalisasi antara `0.0` dan `1.0` (`0.0` jika tidak ada filter konservasi).
 ///
-/// A normalized conservation status score between 0.0 and 1.0. Returns 0.0 when
-/// the query has no conservation constraints.
+/// # Contoh
+///
+/// ```rust,ignore
+/// let skor = score_conservation_match(&orangutan, &filters);
+/// ```
 pub(crate) fn score_conservation_match(species: &Species, filters: &QueryFilters) -> f64 {
-    fraction_satisfied(&[
-        eq_filter(&filters.iucn, &species.iucn),
-        eq_filter(&filters.cites, &species.cites),
-        eq_filter(&filters.p106, &species.p106),
-    ])
+    fraction_satisfied(&conservation_checks(species, filters))
 }
 
-/// Computes the overall composite relevance score for a species.
+/// Menghitung skor relevansi komposit keseluruhan untuk sebuah spesies.
 ///
-/// Combines text, taxonomy, and conservation match scores according to
-/// the supplied [`ScoringWeights`]. Only the components the query actually
-/// uses take part: weights of unused components are dropped and the remaining
-/// ones are re-normalized to sum to 1.0, so a query such as `"orangutan"` is
-/// not capped at the text weight (0.5). The weighted sum itself is computed by
-/// the shared `combine_weighted_scores`.
+/// Hanya mengevaluasi komponen skor yang aktif secara *lazy*, menormalisasi ulang
+/// bobotnya agar berjumlah `1.0`, lalu menggabungkannya lewat
+/// [`kalimantanbio_shared::scoring::combine_weighted_scores`].
 ///
-/// # Arguments
+/// # Argumen
 ///
-/// * `species` - The candidate species record to score.
-/// * `filters` - Active query filters.
-/// * `weights` - Configuration determining the relative importance of each score component.
+/// * `species` - Kandidat data spesies yang dinilai.
+/// * `filters` - Filter kueri aktif.
+/// * `weights` - Konfigurasi bobot relatif tiap komponen penilaian.
 ///
-/// # Returns
+/// # Nilai Kembalian
 ///
-/// A composite relevance score between 0.0 and 1.0. Returns 0.0 when the query
-/// has no criteria at all, and 1.0 when the query only uses criteria that
-/// filtering already guarantees (`species_type`, `is_verified`), since those
-/// survivors are equally relevant at that point.
+/// Skor komposit antara `0.0` dan `1.0` (`0.0` untuk kueri kosong, `1.0` untuk
+/// kueri yang hanya menggunakan filter terjamin seperti `species_type` atau `is_verified`).
+///
+/// # Contoh
+///
+/// ```rust,ignore
+/// let skor = score_species(&orangutan, &filters, &ScoringWeights::default());
+/// ```
 pub(crate) fn score_species(
     species: &Species,
     filters: &QueryFilters,
     weights: &ScoringWeights,
 ) -> f64 {
     let has_text = !filters.free_text.is_empty();
-    let has_taxonomy = filters.kingdom_id.is_some()
-        || filters.class_id.is_some()
-        || filters.kingdom.is_some()
-        || filters.class.is_some()
-        || filters.order.is_some()
-        || filters.family.is_some()
-        || filters.genus.is_some();
-    let has_conservation =
-        filters.iucn.is_some() || filters.cites.is_some() || filters.p106.is_some();
+    let has_taxonomy = taxonomy_checks(species, filters)
+        .iter()
+        .any(Option::is_some);
+    let has_conservation = conservation_checks(species, filters)
+        .iter()
+        .any(Option::is_some);
     let has_filter_only_criteria = filters.species_type.is_some() || filters.is_verified.is_some();
 
-    // (is the component active?, its score, its weight)
-    let components = [
-        (
-            has_text,
-            score_text_match(species, filters),
-            weights.text_weight,
-        ),
-        (
-            has_taxonomy,
-            score_taxonomy_match(species, filters),
-            weights.taxonomy_weight,
-        ),
-        (
-            has_conservation,
-            score_conservation_match(species, filters),
-            weights.conservation_weight,
-        ),
-    ];
-
-    let active: Vec<(f64, f64)> = components
-        .iter()
-        .filter(|(is_active, _, _)| *is_active)
-        .map(|&(_, score, weight)| (score, weight))
-        .collect();
+    let active: Vec<(f64, f64)> = [
+        has_text.then(|| (score_text_match(species, filters), weights.text_weight)),
+        has_taxonomy.then(|| {
+            (
+                score_taxonomy_match(species, filters),
+                weights.taxonomy_weight,
+            )
+        }),
+        has_conservation.then(|| {
+            (
+                score_conservation_match(species, filters),
+                weights.conservation_weight,
+            )
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
     if active.is_empty() {
-        // Nothing scoring can measure. A query that only used filter-guaranteed
-        // criteria (species_type, is_verified) yields equally relevant matches;
-        // a query with no criteria at all carries no relevance signal.
         return if has_filter_only_criteria { 1.0 } else { 0.0 };
     }
 
@@ -245,47 +286,8 @@ pub(crate) fn score_species(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kalimantanbio_shared::core::Taxonomy;
-
-    fn taxonomy(kingdom_id: u64, class_id: u64) -> Taxonomy {
-        Taxonomy {
-            kingdom: "Animalia".into(),
-            kingdom_id,
-            phylum_division: "Chordata".into(),
-            phylum_division_id: 2,
-            class: "Mammalia".into(),
-            class_id,
-            order: "Primates".into(),
-            order_id: 4,
-            family: "Hominidae".into(),
-            family_id: 5,
-            genus: "Pongo".into(),
-            genus_id: 6,
-        }
-    }
-
-    fn orangutan() -> Species {
-        Species {
-            id: 1,
-            scientific_name: "Pongo pygmaeus".into(),
-            common_name: "Orangutan Kalimantan".into(),
-            description: "Great ape endemic to Borneo, critically endangered.".into(),
-            species_type: "Endemic".into(),
-            iucn: "CR".into(),
-            cites: "Appendix I".into(),
-            p106: "Dilindungi".into(),
-            is_verified: true,
-            image_url: None,
-            taxonomy: taxonomy(1, 3),
-            habitats: Default::default(),
-            characteristics: Default::default(),
-            observation_count: 2,
-            recorded_individuals_total: 7,
-            latest_observation_year: Some(2025),
-            created_at: "2026-01-01T00:00:00Z".into(),
-            updated_at: "2026-01-01T00:00:00Z".into(),
-        }
-    }
+    use crate::test_common::orangutan;
+    use crate::types::{CitesAppendix, IucnStatus, Kingdom, ProtectionStatus, SpeciesOrigin};
 
     fn with_text(words: &[&str]) -> QueryFilters {
         QueryFilters {
@@ -313,7 +315,6 @@ mod tests {
 
     #[test]
     fn text_is_mean_over_keywords() {
-        // "orangutan" -> 1.0, "borneo" -> 0.4, "xyz" -> 0.0
         let score = score_text_match(&orangutan(), &with_text(&["orangutan", "borneo", "xyz"]));
         assert!((score - (1.0 + 0.4 + 0.0) / 3.0).abs() < 1e-12);
     }
@@ -330,7 +331,7 @@ mod tests {
 
     #[test]
     fn taxonomy_is_fraction_of_satisfied_constraints() {
-        let sp = orangutan(); // kingdom 1, class 3
+        let sp = orangutan();
         let both = QueryFilters {
             kingdom_id: Some(1),
             class_id: Some(3),
@@ -353,17 +354,17 @@ mod tests {
     }
 
     #[test]
-    fn conservation_is_fraction_and_case_insensitive() {
+    fn conservation_is_fraction_with_typed_enums() {
         let sp = orangutan();
         let all = QueryFilters {
-            iucn: Some("cr".into()),
-            cites: Some("Appendix I".into()),
-            p106: Some("Dilindungi".into()),
+            iucn: Some(IucnStatus::Cr),
+            cites: Some(CitesAppendix::AppendixI),
+            p106: Some(ProtectionStatus::Dilindungi),
             ..Default::default()
         };
         let mixed = QueryFilters {
-            iucn: Some("CR".into()),
-            p106: Some("Tidak Dilindungi".into()),
+            iucn: Some(IucnStatus::Cr),
+            p106: Some(ProtectionStatus::TidakDilindungi),
             ..Default::default()
         };
         assert_eq!(score_conservation_match(&sp, &all), 1.0);
@@ -371,12 +372,9 @@ mod tests {
         assert_eq!(score_conservation_match(&sp, &QueryFilters::default()), 0.0);
     }
 
-    // The tests below call the shared `combine_weighted_scores`, which is still a
-    // `todo!()` stub in `kalimantanbio-shared`. Remove `#[ignore]` once it is implemented.
-
     #[test]
     fn taxonomy_name_constraints_are_scored() {
-        let sp = orangutan(); // Animalia / Mammalia / Primates / Hominidae / Pongo
+        let sp = orangutan();
         let by_class = QueryFilters {
             class: Some("Mammalia".into()),
             ..Default::default()
@@ -390,7 +388,7 @@ mod tests {
             ..Default::default()
         };
         let full_chain = QueryFilters {
-            kingdom: Some("Animalia".into()),
+            kingdom: Some(Kingdom::Animalia),
             class: Some("Mammalia".into()),
             order: Some("Primates".into()),
             family: Some("Hominidae".into()),
@@ -398,7 +396,7 @@ mod tests {
             ..Default::default()
         };
         let half_chain = QueryFilters {
-            kingdom: Some("Animalia".into()),
+            kingdom: Some(Kingdom::Animalia),
             genus: Some("Panthera".into()),
             ..Default::default()
         };
@@ -425,7 +423,7 @@ mod tests {
     fn filter_only_query_scores_one_and_empty_query_stays_zero() {
         let sp = orangutan();
         let by_type = QueryFilters {
-            species_type: Some("Endemic".into()),
+            species_type: Some(SpeciesOrigin::Endemic),
             ..Default::default()
         };
         let by_verification = QueryFilters {
@@ -449,7 +447,6 @@ mod tests {
 
     #[test]
     fn text_and_taxonomy_name_are_combined_with_renormalized_weights() {
-        // text = 1.0 (word in name), taxonomy name = 1.0 -> weighted 1.0.
         let filters = QueryFilters {
             free_text: vec!["orangutan".into()],
             class: Some("Mammalia".into()),
@@ -461,7 +458,6 @@ mod tests {
 
     #[test]
     fn species_perfect_match_scores_one_even_with_few_criteria() {
-        // Only text is used -> weights are re-normalized, so a perfect match is 1.0, not 0.5.
         let score = score_species(
             &orangutan(),
             &with_text(&["orangutan"]),
@@ -472,11 +468,9 @@ mod tests {
 
     #[test]
     fn species_combines_components_with_renormalized_weights() {
-        // text (0.5) + conservation (0.2) active -> 5/7 and 2/7.
-        // text = 0.4 (description only), conservation = 1.0.
         let filters = QueryFilters {
             free_text: vec!["borneo".into()],
-            iucn: Some("CR".into()),
+            iucn: Some(IucnStatus::Cr),
             ..Default::default()
         };
         let expected = 0.4 * (0.5 / 0.7) + 1.0 * (0.2 / 0.7);
@@ -498,7 +492,7 @@ mod tests {
             free_text: vec!["pongo".into()],
             kingdom_id: Some(1),
             class_id: Some(3),
-            iucn: Some("CR".into()),
+            iucn: Some(IucnStatus::Cr),
             ..Default::default()
         };
         let score = score_species(&orangutan(), &full, &ScoringWeights::default());

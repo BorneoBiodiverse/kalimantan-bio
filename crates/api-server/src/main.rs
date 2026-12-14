@@ -82,38 +82,31 @@ pub(crate) fn persist_revisions(store: &RevisionStore) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| format!("cannot rename {tmp} to {path}: {e}"))
 }
 
-/// Load the species snapshot for the API.
+/// Load the species snapshot for the API from PostgreSQL.
 ///
-/// Reads `DATABASE_URL` first (production source through the shared
-/// `create_pool` / `fetch_all_species` adapter); otherwise falls back to the
-/// shared fixture file (`SPECIES_FIXTURE`, default
-/// `crates/shared/fixtures/species.json`). Approved revisions from the
+/// Requires `DATABASE_URL` and queries the relational database through
+/// [`kalimantanbio_shared::db::create_pool`] and
+/// [`kalimantanbio_shared::db::fetch_all_species`]. Approved revisions from the
 /// `REVISIONS_LOG` file are folded over the base snapshot.
 ///
 /// # Returns
 ///
-/// `Ok(snapshot)` or `Err(reason)` describing why the source is unavailable.
+/// `Ok(snapshot)` or `Err(reason)` describing why the database source is unavailable.
 async fn load_species(revisions: &[RelationshipRevision]) -> Result<Vec<Species>, String> {
-    // ponytail: no timeout/retry config yet; also `create_pool` /
-    // `fetch_all_species` in shared are still `todo!()` — the DATABASE_URL
-    // path panics until shared lands the db fns. Fixture path (no env var)
-    // is the working default. Upgrade: pool options + deployment config crate.
-    let base = if let Ok(url) = std::env::var("DATABASE_URL") {
-        let pool = create_pool(&url)
-            .await
-            .map_err(|e| format!("database unreachable: {e}"))?;
-        fetch_all_species(&pool)
-            .await
-            .map_err(|e| format!("species query failed: {e}"))?
-    } else {
-        // ponytail: fixture path is relative to the repo root when
-        // SPECIES_FIXTURE is unset; override the env var from other cwds.
-        let path = std::env::var("SPECIES_FIXTURE")
-            .unwrap_or_else(|_| "crates/shared/fixtures/species.json".to_string());
-        let raw = std::fs::read_to_string(&path)
-            .map_err(|e| format!("fixture unreadable ({path}): {e}"))?;
-        serde_json::from_str(&raw).map_err(|e| format!("fixture invalid ({path}): {e}"))?
-    };
+    let url = std::env::var("DATABASE_URL")
+        .ok()
+        .map(|raw| raw.trim().to_string())
+        .filter(|raw| !raw.is_empty())
+        .ok_or_else(|| {
+            "DATABASE_URL is not set; PostgreSQL database connection is required".to_string()
+        })?;
+
+    let pool = create_pool(&url)
+        .await
+        .map_err(|e| format!("database unreachable: {e}"))?;
+    let base = fetch_all_species(&pool)
+        .await
+        .map_err(|e| format!("species query failed: {e}"))?;
 
     // Community corrections are re-applied on every startup so the in-memory
     // snapshot matches the approved history loaded once by main().
@@ -258,7 +251,7 @@ pub async fn main() {
         Err(reason) => {
             eprintln!("[api-server] data source unavailable: {reason}");
             eprintln!(
-                "[api-server] relationship requests will answer 503 until the source recovers"
+                "[api-server] species routes will answer 503 until the database recovers"
             );
         }
     }
