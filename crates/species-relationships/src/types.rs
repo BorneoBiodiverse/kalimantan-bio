@@ -39,17 +39,6 @@ impl Default for ScoreWeights {
     }
 }
 
-impl ScoreWeights {
-    /// Bobot untuk satu dimensi bukti.
-    pub(crate) fn weight(&self, kind: AttributeKind) -> f64 {
-        match kind {
-            AttributeKind::Taxonomy => self.taxonomy,
-            AttributeKind::Habitat => self.habitat,
-            AttributeKind::Characteristic => self.characteristic,
-        }
-    }
-}
-
 /// Query for relationship exploration.
 #[derive(Debug, Clone, Serialize)]
 pub struct RelationshipQuery {

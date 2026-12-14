@@ -11,37 +11,41 @@ use kalimantanbio_shared::{
     validation::validate_weights_sum_to_one,
 };
 
-use crate::evidence::{set_evidence, taxonomy_evidence, EVIDENCE_ORDER};
+use crate::evidence::{set_evidence, taxonomy_evidence};
 use crate::types::{AttributeEvidence, AttributeKind, RelationshipScore, ScoreWeights};
 
 /// Menggabungkan bukti menjadi skor total dan coverage.
 ///
-/// Prasyarat: `weights` sudah divalidasi (finite, non-negatif, jumlah `1.0`)
-/// dan `evidence` memuat paling banyak satu entri per [`AttributeKind`] dalam
-/// urutan kanonik. Dimensi tanpa bukti atau dengan `similarity` `None` tidak
-/// menambah skor maupun coverage. Bila terjadi duplikat, kemunculan pertama
-/// yang dipakai.
+/// Prasyarat: `weights` sudah divalidasi (finite, non-negatif, jumlah `1.0`).
+/// Dimensi tanpa bukti atau dengan `similarity` `None` tidak menambah skor
+/// maupun coverage. Bila terjadi duplikat [`AttributeKind`], kemunculan
+/// pertama yang dipakai.
+///
+/// Bobot dibaca langsung dari field [`ScoreWeights`] dan seluruh perhitungan
+/// memakai iterator, tanpa variabel mutable.
 pub(crate) fn score_evidence(
     evidence: &[AttributeEvidence],
     weights: &ScoreWeights,
 ) -> RelationshipScore {
-    let mut contributions: Vec<(f64, f64)> = Vec::with_capacity(EVIDENCE_ORDER.len());
-    let mut coverage = 0.0_f64;
+    let contributions: Vec<(f64, f64)> = evidence
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            !evidence[..*index]
+                .iter()
+                .any(|previous| previous.attribute == item.attribute)
+        })
+        .filter_map(|(_, item)| {
+            let weight = match item.attribute {
+                AttributeKind::Taxonomy => weights.taxonomy,
+                AttributeKind::Habitat => weights.habitat,
+                AttributeKind::Characteristic => weights.characteristic,
+            };
+            item.similarity.map(|similarity| (similarity, weight))
+        })
+        .collect();
 
-    for kind in EVIDENCE_ORDER {
-        let similarity = evidence
-            .iter()
-            .find(|item| item.attribute == kind)
-            .and_then(|item| item.similarity);
-
-        let Some(similarity) = similarity else {
-            continue;
-        };
-
-        let weight = weights.weight(kind);
-        contributions.push((similarity, weight));
-        coverage += weight;
-    }
+    let coverage: f64 = contributions.iter().map(|(_, weight)| weight).sum();
 
     RelationshipScore {
         total: combine_weighted_scores(&contributions),

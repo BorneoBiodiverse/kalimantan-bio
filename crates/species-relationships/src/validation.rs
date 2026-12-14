@@ -77,6 +77,38 @@ pub(crate) fn normalize_species(species: &Species) -> Species {
     }
 }
 
+/// Memvalidasi satu record spesies lalu mengembalikan salinannya yang sudah
+/// dinormalisasi.
+///
+/// Menolak record dengan `id == 0` maupun record yang nama ilmiahnya menjadi
+/// kosong setelah [`normalize_species`] dijalankan.
+///
+/// # Arguments
+///
+/// * `species` - Record spesies mentah dari dataset.
+///
+/// # Returns
+///
+/// `Ok(Species)` berisi salinan ternormalisasi, atau
+/// [`ExplorerError::InvalidDataset`] untuk record yang tidak lolos validasi.
+fn validate_and_normalize_species(species: &Species) -> Result<Species, ExplorerError> {
+    if species.id == 0 {
+        return Err(ExplorerError::InvalidDataset(
+            "Species ID must be greater than 0".to_string(),
+        ));
+    }
+
+    let normalized = normalize_species(species);
+    if normalized.scientific_name.is_empty() {
+        return Err(ExplorerError::InvalidDataset(format!(
+            "Species ID {} has an empty scientific name",
+            species.id
+        )));
+    }
+
+    Ok(normalized)
+}
+
 /// Menyiapkan dan memvalidasi seluruh dataset spesies.
 ///
 /// Memastikan:
@@ -84,42 +116,20 @@ pub(crate) fn normalize_species(species: &Species) -> Species {
 /// - Nama ilmiah tidak kosong setelah normalisasi.
 /// - Seluruh record telah dinormalisasi secara konsisten.
 ///
+/// Pemeriksaan ID duplikat membandingkan ukuran himpunan ID dengan ukuran
+/// dataset, sehingga tidak memerlukan variabel mutable. Normalisasi memakai
+/// [`FromIterator`] untuk `Result`, yang berhenti pada `Err` pertama.
+///
 /// Dataset kosong dianggap valid dan menghasilkan vektor kosong.
 pub(crate) fn prepare_species(input: &[Species]) -> Result<Vec<Species>, ExplorerError> {
-    if input.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // Periksa keunikan ID secara fungsional
-    let mut seen_ids = HashSet::with_capacity(input.len());
-    let has_duplicate = input.iter().any(|s| !seen_ids.insert(s.id));
-    if has_duplicate {
+    let unique_ids: HashSet<SpeciesId> = input.iter().map(|species| species.id).collect();
+    if unique_ids.len() != input.len() {
         return Err(ExplorerError::InvalidDataset(
             "Duplicate species ID found in dataset".to_string(),
         ));
     }
 
-    // Normalisasi dan validasi tiap record spesies
-    input
-        .iter()
-        .map(|s| {
-            if s.id == 0 {
-                return Err(ExplorerError::InvalidDataset(
-                    "Species ID must be greater than 0".to_string(),
-                ));
-            }
-
-            let normalized = normalize_species(s);
-            if normalized.scientific_name.is_empty() {
-                return Err(ExplorerError::InvalidDataset(format!(
-                    "Species ID {} has an empty scientific name",
-                    s.id
-                )));
-            }
-
-            Ok(normalized)
-        })
-        .collect()
+    input.iter().map(validate_and_normalize_species).collect()
 }
 
 /// Memvalidasi parameter kueri relasi [`RelationshipQuery`].

@@ -47,7 +47,7 @@ pub(crate) fn explain_relationship(
 fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWeights) -> String {
     match evidence.attribute {
         AttributeKind::Taxonomy => {
-            let weight = weights.weight(AttributeKind::Taxonomy);
+            let weight = weights.taxonomy;
             match evidence.similarity {
                 Some(sim) if sim > FLOAT_TOLERANCE => {
                     let contrib = sim * weight;
@@ -73,13 +73,11 @@ fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWei
             }
         }
         AttributeKind::Habitat => {
-            format_set_explanation("habitat", evidence, weights.weight(AttributeKind::Habitat))
+            format_set_explanation("habitat", evidence, weights.habitat)
         }
-        AttributeKind::Characteristic => format_set_explanation(
-            "karakteristik",
-            evidence,
-            weights.weight(AttributeKind::Characteristic),
-        ),
+        AttributeKind::Characteristic => {
+            format_set_explanation("karakteristik", evidence, weights.characteristic)
+        }
     }
 }
 
@@ -125,6 +123,19 @@ pub(crate) fn compute_taxonomic_affinity(evidence: &[AttributeEvidence]) -> Opti
     }
 }
 
+/// Menentukan apakah kandidat berbagi kingdom dengan spesies pusat
+/// (mis. Animalia tidak dapat berhubungan dengan Plantae).
+///
+/// Kedua label dianggap cocok bila salah satu kosong, sehingga data kingdom
+/// yang tidak tersedia tidak menyaring kandidat apa pun.
+fn shares_kingdom(center: &Species, candidate: &Species) -> bool {
+    let center_k = center.taxonomy.kingdom.trim();
+    let candidate_k = candidate.taxonomy.kingdom.trim();
+    center_k.is_empty()
+        || candidate_k.is_empty()
+        || center_k.eq_ignore_ascii_case(candidate_k)
+}
+
 /// Mengomposisikan ekstraksi bukti, perhitungan skor, dan pembentukan penjelasan
 /// untuk setiap kandidat spesies terhadap spesies pusat.
 pub(crate) fn score_candidates(
@@ -134,17 +145,7 @@ pub(crate) fn score_candidates(
 ) -> Vec<RelatedSpecies> {
     candidates
         .iter()
-        .filter(|candidate| {
-            // Kingdom isolation: center and candidate must share the same kingdom
-            // (e.g. Animalia vs Plantae can never be related species)
-            let center_k = center.taxonomy.kingdom.trim();
-            let cand_k = candidate.taxonomy.kingdom.trim();
-            if !center_k.is_empty() && !cand_k.is_empty() {
-                center_k.eq_ignore_ascii_case(cand_k)
-            } else {
-                true
-            }
-        })
+        .filter(|candidate| shares_kingdom(center, candidate))
         .map(|candidate| {
             let evidence = collect_evidence(center, candidate);
             let score = score_evidence(&evidence, weights);
@@ -170,59 +171,115 @@ pub(crate) fn score_candidates(
 ///    (`genus` -> `family` -> `order` -> lainnya), kemudian skor total menurun, lalu ID spesies menaik.
 ///    Untuk `required_basis=habitat` atau `characteristic`, urutkan langsung berdasarkan skor total menurun lalu ID spesies menaik.
 /// 4. Ambil maksimal `limit` kandidat setelah seluruh filter diterapkan.
+///
+/// Seluruh tahap memakai pipeline iterator dan pengurutan fungsional murni
+/// tanpa variabel mutable maupun loop imperatif.
 pub(crate) fn rank_related(
-    mut items: Vec<RelatedSpecies>,
+    items: Vec<RelatedSpecies>,
     query: &RelationshipQuery,
 ) -> Vec<RelatedSpecies> {
-    // Aturan 1: Filter kandidat berskor positif dan memenuhi ambang minimal
-    items.retain(|item| {
-        item.score.total > FLOAT_TOLERANCE
-            && item.score.total >= (query.min_score - FLOAT_TOLERANCE)
-    });
+    let filtered: Vec<RelatedSpecies> = items
+        .into_iter()
+        .filter(|item| meets_score_threshold(item, query.min_score))
+        .filter(|item| matches_required_basis(item, query.required_basis))
+        .collect();
 
-    // Aturan 2: Filter dimensi basis wajib (jika ditentukan)
-    if let Some(required) = query.required_basis {
-        items.retain(|item| {
-            item.score
-                .evidence
-                .iter()
-                .find(|ev| ev.attribute == required)
-                .and_then(|ev| ev.similarity)
-                .is_some_and(|sim| sim > FLOAT_TOLERANCE)
-        });
+    let prioritize_taxonomy = matches!(query.required_basis, None | Some(AttributeKind::Taxonomy));
+
+    sort_related(&filtered, prioritize_taxonomy)
+        .into_iter()
+        .take(query.limit)
+        .collect()
+}
+
+/// Memeriksa aturan 1: skor total di atas nol dan memenuhi ambang minimal,
+/// dengan toleransi [`FLOAT_TOLERANCE`] pada batas bawah.
+fn meets_score_threshold(item: &RelatedSpecies, min_score: f64) -> bool {
+    item.score.total > FLOAT_TOLERANCE
+        && item.score.total >= (min_score - FLOAT_TOLERANCE)
+}
+
+/// Memeriksa aturan 2: dimensi wajib harus memiliki similarity yang tersedia
+/// dan lebih besar dari [`FLOAT_TOLERANCE`].
+///
+/// Tanpa `required_basis`, seluruh kandidat lolos.
+fn matches_required_basis(item: &RelatedSpecies, required_basis: Option<AttributeKind>) -> bool {
+    match required_basis {
+        None => true,
+        Some(required) => item
+            .score
+            .evidence
+            .iter()
+            .find(|evidence| evidence.attribute == required)
+            .and_then(|evidence| evidence.similarity)
+            .is_some_and(|similarity| similarity > FLOAT_TOLERANCE),
+    }
+}
+
+/// Menentukan tier afinitas taksonomi untuk aturan pengurutan:
+/// `1` genus, `2` famili, `3` orde, `4` untuk afinitas lain atau tidak ada.
+fn taxonomic_tier(item: &RelatedSpecies) -> u8 {
+    match item.taxonomic_affinity.as_deref() {
+        Some("genus") => 1,
+        Some("family") => 2,
+        Some("order") => 3,
+        _ => 4,
+    }
+}
+
+/// Membandingkan dua kandidat dengan aturan §6: tier taksonomi (bila
+/// diprioritaskan), lalu skor total menurun dengan toleransi
+/// [`FLOAT_TOLERANCE`], lalu ID spesies menaik.
+fn compare_related(
+    a: &RelatedSpecies,
+    b: &RelatedSpecies,
+    prioritize_taxonomy: bool,
+) -> std::cmp::Ordering {
+    if prioritize_taxonomy {
+        let tier_cmp = taxonomic_tier(a).cmp(&taxonomic_tier(b));
+        if tier_cmp != std::cmp::Ordering::Equal {
+            return tier_cmp;
+        }
     }
 
-    // Aturan 3: Prioritaskan tier taksonomi untuk kueri umum / taksonomi;
-    // untuk filter habitat atau karakteristik, urutkan langsung berdasarkan skor total
-    let prioritize_taxonomy = matches!(query.required_basis, None | Some(AttributeKind::Taxonomy));
-    items.sort_by(|a, b| {
-        if prioritize_taxonomy {
-            let tier = |item: &RelatedSpecies| -> u8 {
-                match item.taxonomic_affinity.as_deref() {
-                    Some("genus") => 1,
-                    Some("family") => 2,
-                    Some("order") => 3,
-                    _ => 4,
-                }
-            };
+    if (b.score.total - a.score.total).abs() < FLOAT_TOLERANCE {
+        a.species.id.cmp(&b.species.id)
+    } else {
+        b.score.total.total_cmp(&a.score.total)
+    }
+}
 
-            let tier_cmp = tier(a).cmp(&tier(b));
-            if tier_cmp != std::cmp::Ordering::Equal {
-                return tier_cmp;
-            }
-        }
+/// Mengurutkan kandidat yang lolos filter secara fungsional murni dengan
+/// partisi rekursif berpusat pada pivot tengah.
+///
+/// Pengurutan dijalankan sebelum pemotongan `query.limit`, dan pivot tengah
+/// menjaga pembagian tetap seimbang pada input terurut maupun terbalik sehingga
+/// kedalaman rekursi tetap wajar untuk skala dataset biodiversitas.
+///
+/// Karena [`compare_related`] membandingkan skor dengan tie-break `species.id`
+/// yang unik, urutan hasilnya deterministik dan identik dengan pengurutan
+/// berbasis aturan yang sama.
+fn sort_related(items: &[RelatedSpecies], prioritize_taxonomy: bool) -> Vec<RelatedSpecies> {
+    if items.len() <= 1 {
+        return items.to_vec();
+    }
 
-        if (b.score.total - a.score.total).abs() < FLOAT_TOLERANCE {
-            a.species.id.cmp(&b.species.id)
-        } else {
-            b.score.total.total_cmp(&a.score.total)
-        }
-    });
+    let pivot_index = items.len() / 2;
+    let pivot = &items[pivot_index];
+    let (before, after): (Vec<RelatedSpecies>, Vec<RelatedSpecies>) = items
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != pivot_index)
+        .map(|(_, item)| item.clone())
+        .partition(|item| {
+            compare_related(item, pivot, prioritize_taxonomy) == std::cmp::Ordering::Less
+        });
 
-    // Aturan 4: Batasi hasil maksimal limit
-    items.truncate(query.limit);
-
-    items
+    sort_related(&before, prioritize_taxonomy)
+        .into_iter()
+        .chain(std::iter::once(pivot.clone()))
+        .chain(sort_related(&after, prioritize_taxonomy))
+        .collect()
 }
 
 #[cfg(test)]
@@ -667,5 +724,56 @@ mod tests {
             "Higher total score ranks #1 when filtering by habitat"
         );
         assert_eq!(ranked[1].species.id, 10);
+    }
+
+    #[test]
+    fn rank_related_sorts_multi_tier_and_tie_breaks_recursively() {
+        let make_item = |id: SpeciesId, total: f64, affinity: Option<&str>| {
+            let mut species = scenario_one()[1].clone();
+            species.id = id;
+            RelatedSpecies {
+                species,
+                score: RelationshipScore {
+                    total,
+                    coverage: 1.0,
+                    evidence: Vec::new(),
+                },
+                explanations: Vec::new(),
+                taxonomic_affinity: affinity.map(str::to_string),
+            }
+        };
+
+        let items = vec![
+            make_item(30, 0.90, Some("order")),
+            make_item(15, 0.95, None),
+            make_item(50, 0.50, Some("genus")),
+            make_item(20, 0.60, Some("family")),
+            make_item(10, 0.50 + 1e-10, Some("genus")),
+            make_item(40, 0.85, Some("family")),
+        ];
+
+        let query_all = RelationshipQuery {
+            species_id: 1,
+            min_score: 0.0,
+            limit: 10,
+            required_basis: None,
+        };
+        let ranked_ids: Vec<SpeciesId> = rank_related(items.clone(), &query_all)
+            .into_iter()
+            .map(|item| item.species.id)
+            .collect();
+        assert_eq!(ranked_ids, vec![10, 50, 40, 20, 30, 15]);
+
+        let query_limited = RelationshipQuery {
+            species_id: 1,
+            min_score: 0.0,
+            limit: 4,
+            required_basis: None,
+        };
+        let limited_ids: Vec<SpeciesId> = rank_related(items, &query_limited)
+            .into_iter()
+            .map(|item| item.species.id)
+            .collect();
+        assert_eq!(limited_ids, vec![10, 50, 40, 20]);
     }
 }

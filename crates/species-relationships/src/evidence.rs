@@ -5,7 +5,7 @@
 //! - Extract set similarity evidence for habitats and characteristics.
 //! - Assemble complete evidence vectors for pairs of species.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use kalimantanbio_shared::{
     collections::{jaccard_similarity, set_intersection},
@@ -14,13 +14,6 @@ use kalimantanbio_shared::{
 };
 
 use crate::types::{AttributeEvidence, AttributeKind};
-
-/// Canonical order of evidence evaluation.
-pub(crate) const EVIDENCE_ORDER: [AttributeKind; 3] = [
-    AttributeKind::Taxonomy,
-    AttributeKind::Habitat,
-    AttributeKind::Characteristic,
-];
 
 /// Mengekstrak bukti kesamaan taksonomi dari dua taksonomi yang dinormalisasi.
 ///
@@ -81,8 +74,11 @@ pub(crate) fn set_evidence(
         };
     }
 
-    let mut shared_values: Vec<String> = set_intersection(a, b).into_iter().collect();
-    shared_values.sort();
+    let shared_values: Vec<String> = set_intersection(a, b)
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
 
     AttributeEvidence {
         attribute: kind,
