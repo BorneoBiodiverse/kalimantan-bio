@@ -7,7 +7,7 @@ pub mod edges;
 pub mod revision;
 pub mod validate;
 
-pub use edges::{build_interaction_graph, InteractionGraph};
+pub use edges::{build_interaction_graph, InteractionGraph, InteractionQuery};
 pub use revision::{
     apply_approved_revisions, apply_revision, default_confidence, validate_revision,
     InteractionRevision, RevisionAction, RevisionProposal, RevisionTarget,

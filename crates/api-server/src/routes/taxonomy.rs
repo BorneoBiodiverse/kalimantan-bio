@@ -110,8 +110,7 @@ fn error(status: StatusCode, code: &str, message: impl Into<String>) -> ApiError
 }
 
 async fn snapshot(state: &AppState) -> Result<Vec<Species>, ApiError> {
-    let guard = state.species.read().await;
-    guard.as_ref().as_ref().cloned().map_err(|reason| {
+    state.species.as_ref().as_ref().cloned().map_err(|reason| {
         eprintln!("[api-server] data source unavailable: {reason}");
         error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -923,7 +922,6 @@ mod tests {
     use axum::body::{to_bytes, Body};
     use axum::http::Request;
     use kalimantanbio_shared::core::Taxonomy;
-    use std::sync::Arc;
     use tower::ServiceExt;
 
     /// Shared fixture: 5 species; families 5 (Hominidae ×2), 8 (Felidae ×2), 15.
@@ -936,11 +934,7 @@ mod tests {
             std::fs::read_to_string(species_path).expect("species fixture must exist");
         let species: Vec<Species> =
             serde_json::from_str(&raw_species).expect("species fixture must parse");
-        AppState {
-            species: Arc::new(tokio::sync::RwLock::new(Arc::new(Ok(species)))),
-            revisions: Arc::new(tokio::sync::RwLock::new(crate::RevisionStore::default())),
-            owner_key: None,
-        }
+        crate::routes::test_support::test_state(Ok(species))
     }
 
     async fn get_with(state: AppState, uri: &str) -> (StatusCode, Value) {
@@ -1266,13 +1260,8 @@ mod tests {
 
     #[tokio::test]
     async fn data_source_outage_returns_503() {
-        let state = AppState {
-            species: Arc::new(tokio::sync::RwLock::new(Arc::new(Err(
-                "database unreachable".to_string(),
-            )))),
-            revisions: Arc::new(tokio::sync::RwLock::new(crate::RevisionStore::default())),
-            owner_key: None,
-        };
+        let state =
+            crate::routes::test_support::test_state(Err("database unreachable".to_string()));
         for uri in [
             "tree",
             "explore?taxon=Hominidae",

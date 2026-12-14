@@ -11,12 +11,37 @@ use serde::Serialize;
 
 use crate::error::ExplorerError;
 use crate::types::{
-    AssertionStatus, InteractionAssertion, InteractionConfidence, InteractionSnapshot,
-    InteractionType, NetworkNode, RelationshipEdge, RelationshipKind, SpeciesId,
+    AssertionStatus, EvidenceBasis, InteractionAssertion, InteractionConfidence,
+    InteractionSnapshot, InteractionType, NetworkNode, RelationshipEdge, RelationshipKind,
+    SpeciesId,
 };
 
 /// Maximum number of interaction edges returned for one center.
 pub(crate) const LIMIT_MAX: usize = 50;
+
+/// Filters for one interaction graph request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InteractionQuery {
+    /// Maximum number of edges (`1..=50`).
+    pub limit: usize,
+    /// Optional interaction-type code (`eats`, `mutualist`, ...).
+    pub interaction_type: Option<String>,
+    /// Optional exact confidence tier.
+    pub confidence: Option<InteractionConfidence>,
+    /// Include inferred edges/bases (v1 has none; default `false`).
+    pub include_inferred: bool,
+}
+
+impl Default for InteractionQuery {
+    fn default() -> Self {
+        Self {
+            limit: LIMIT_MAX,
+            interaction_type: None,
+            confidence: None,
+            include_inferred: false,
+        }
+    }
+}
 
 /// Nodes and interaction edges centered on one species.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -42,7 +67,7 @@ pub struct InteractionGraph {
 ///
 /// * `snapshot` - Species, assertions, and interaction types in scope.
 /// * `center_id` - Species to center the graph on.
-/// * `limit` - Maximum number of edges (`1..=50`).
+/// * `query` - Limit, type/confidence filters, and inferred-edge policy.
 ///
 /// # Returns
 ///
@@ -52,14 +77,14 @@ pub struct InteractionGraph {
 /// # Example
 ///
 /// ```rust,ignore
-/// let graph = build_interaction_graph(&snapshot, 1, 50)?;
+/// let graph = build_interaction_graph(&snapshot, 1, &InteractionQuery::default())?;
 /// ```
 pub fn build_interaction_graph(
     snapshot: &InteractionSnapshot,
     center_id: SpeciesId,
-    limit: usize,
+    query: &InteractionQuery,
 ) -> Result<InteractionGraph, ExplorerError> {
-    if !(1..=LIMIT_MAX).contains(&limit) {
+    if !(1..=LIMIT_MAX).contains(&query.limit) {
         return Err(ExplorerError::InvalidQuery(format!(
             "limit must be between 1 and {LIMIT_MAX}"
         )));
@@ -75,12 +100,25 @@ pub fn build_interaction_graph(
         .iter()
         .filter(|assertion| assertion.status != AssertionStatus::Retracted)
         .filter(|assertion| assertion.subject_id == center_id || assertion.object_id == center_id)
+        .filter(|assertion| query.include_inferred || !is_inferred(assertion))
+        .filter(|assertion| {
+            query
+                .confidence
+                .is_none_or(|confidence| assertion.confidence == confidence)
+        })
         .filter_map(|assertion| {
-            snapshot
+            let interaction_type = snapshot
                 .interaction_types
                 .iter()
-                .find(|interaction_type| interaction_type.id == assertion.interaction_type_id)
-                .map(|interaction_type| (assertion, interaction_type))
+                .find(|interaction_type| interaction_type.id == assertion.interaction_type_id)?;
+            if query
+                .interaction_type
+                .as_ref()
+                .is_some_and(|code| code != &interaction_type.code)
+            {
+                return None;
+            }
+            Some((assertion, interaction_type))
         })
         .collect();
 
@@ -95,7 +133,7 @@ pub fn build_interaction_graph(
     let mut edges = Vec::new();
 
     for (assertion, interaction_type) in matched {
-        if edges.len() >= limit {
+        if edges.len() >= query.limit {
             break;
         }
         let counterparty_id = if assertion.subject_id == center_id {
@@ -144,6 +182,11 @@ fn compare_assertions(left: &InteractionAssertion, right: &InteractionAssertion)
         .then_with(|| left.id.cmp(&right.id))
 }
 
+fn is_inferred(assertion: &InteractionAssertion) -> bool {
+    assertion.confidence == InteractionConfidence::Inferred
+        || assertion.evidence.basis == EvidenceBasis::Inferred
+}
+
 fn confidence_rank(confidence: InteractionConfidence) -> u8 {
     match confidence {
         InteractionConfidence::High => 3,
@@ -168,8 +211,15 @@ mod tests {
     use crate::test_fixtures;
 
     fn graph(center: SpeciesId, limit: usize) -> InteractionGraph {
-        build_interaction_graph(&test_fixtures::interaction_scenario(), center, limit)
-            .expect("valid center and limit")
+        build_interaction_graph(
+            &test_fixtures::interaction_scenario(),
+            center,
+            &InteractionQuery {
+                limit,
+                ..Default::default()
+            },
+        )
+        .expect("valid center and limit")
     }
 
     #[test]
@@ -242,15 +292,36 @@ mod tests {
         let snapshot = test_fixtures::interaction_scenario();
 
         assert!(matches!(
-            build_interaction_graph(&snapshot, 1, 0),
+            build_interaction_graph(
+                &snapshot,
+                1,
+                &InteractionQuery {
+                    limit: 0,
+                    ..Default::default()
+                }
+            ),
             Err(ExplorerError::InvalidQuery(_))
         ));
         assert!(matches!(
-            build_interaction_graph(&snapshot, 1, LIMIT_MAX + 1),
+            build_interaction_graph(
+                &snapshot,
+                1,
+                &InteractionQuery {
+                    limit: LIMIT_MAX + 1,
+                    ..Default::default()
+                }
+            ),
             Err(ExplorerError::InvalidQuery(_))
         ));
         assert_eq!(
-            build_interaction_graph(&snapshot, 99, 10),
+            build_interaction_graph(
+                &snapshot,
+                99,
+                &InteractionQuery {
+                    limit: 10,
+                    ..Default::default()
+                }
+            ),
             Err(ExplorerError::SpeciesNotFound(99))
         );
     }
@@ -260,7 +331,8 @@ mod tests {
         let mut snapshot = test_fixtures::interaction_scenario();
         snapshot.species.retain(|species| species.id != 3);
 
-        let graph = build_interaction_graph(&snapshot, 1, 50).expect("valid center");
+        let graph = build_interaction_graph(&snapshot, 1, &InteractionQuery::default())
+            .expect("valid center");
         let ids: Vec<u64> = graph
             .edges
             .iter()
@@ -278,7 +350,8 @@ mod tests {
             .interaction_types
             .retain(|interaction_type| interaction_type.code != "mutualist");
 
-        let graph = build_interaction_graph(&snapshot, 1, 50).expect("valid center");
+        let graph = build_interaction_graph(&snapshot, 1, &InteractionQuery::default())
+            .expect("valid center");
         let ids: Vec<u64> = graph
             .edges
             .iter()
@@ -297,5 +370,72 @@ mod tests {
         assert_eq!(graph.nodes.len(), 2);
         assert_eq!(graph.nodes[0].id, 2);
         assert_eq!(graph.nodes[1].id, 1);
+    }
+
+    #[test]
+    fn filters_by_interaction_type_code() {
+        let snapshot = test_fixtures::interaction_scenario();
+        let graph = build_interaction_graph(
+            &snapshot,
+            1,
+            &InteractionQuery {
+                interaction_type: Some("eats".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("valid query");
+        let ids: Vec<u64> = graph
+            .edges
+            .iter()
+            .filter_map(|edge| edge.assertion_id)
+            .collect();
+
+        assert_eq!(ids, vec![10, 11]);
+    }
+
+    #[test]
+    fn filters_by_confidence() {
+        let snapshot = test_fixtures::interaction_scenario();
+        let graph = build_interaction_graph(
+            &snapshot,
+            1,
+            &InteractionQuery {
+                confidence: Some(InteractionConfidence::Low),
+                ..Default::default()
+            },
+        )
+        .expect("valid query");
+
+        assert_eq!(graph.edges.len(), 1);
+        assert_eq!(graph.edges[0].assertion_id, Some(12));
+    }
+
+    #[test]
+    fn inferred_edges_are_hidden_unless_requested() {
+        let mut snapshot = test_fixtures::interaction_scenario();
+        let mut inferred = snapshot.assertions[0].clone();
+        inferred.id = 15;
+        inferred.confidence = InteractionConfidence::Inferred;
+        inferred.evidence.basis = EvidenceBasis::Inferred;
+        inferred.evidence.locality = Some("Inferred site".to_string());
+        snapshot.assertions.push(inferred);
+
+        let hidden = build_interaction_graph(&snapshot, 1, &InteractionQuery::default())
+            .expect("valid query");
+        assert!(!hidden
+            .edges
+            .iter()
+            .any(|edge| edge.assertion_id == Some(15)));
+
+        let shown = build_interaction_graph(
+            &snapshot,
+            1,
+            &InteractionQuery {
+                include_inferred: true,
+                ..Default::default()
+            },
+        )
+        .expect("valid query");
+        assert!(shown.edges.iter().any(|edge| edge.assertion_id == Some(15)));
     }
 }

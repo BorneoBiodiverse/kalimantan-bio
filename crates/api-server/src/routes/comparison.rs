@@ -89,10 +89,10 @@ pub async fn compare_species(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{build_router, AppState, RevisionStore};
+    use crate::routes::test_support::test_state;
+    use crate::{build_router, AppState};
     use axum::body::{to_bytes, Body};
     use axum::http::{Request, StatusCode};
-    use std::sync::Arc;
     use tower::ServiceExt;
 
     /// Snapshot dari fixture bersama (5 spesies, id 1–5).
@@ -103,11 +103,7 @@ mod tests {
         );
         let raw = std::fs::read_to_string(path).expect("fixture must exist");
         let species: Vec<Species> = serde_json::from_str(&raw).expect("fixture must parse");
-        AppState {
-            species: Arc::new(tokio::sync::RwLock::new(Arc::new(Ok(species)))),
-            revisions: Arc::new(tokio::sync::RwLock::new(RevisionStore::default())),
-            owner_key: Some("test-owner-key".to_string()),
-        }
+        test_state(Ok(species))
     }
 
     async fn post(app: axum::Router, uri: &str, body: &str) -> (StatusCode, Value) {
@@ -176,7 +172,10 @@ mod tests {
             body["data"]["attribute_matrix"].as_array().unwrap().len(),
             2
         );
-        assert!(body["data"]["similarity_scores"].as_array().unwrap().len() >= 1);
+        assert!(!body["data"]["similarity_scores"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
