@@ -913,6 +913,9 @@ Django's `InteractionType` model fields:
 - `sort_order`
 - `created_at`, `updated_at`
 
+**Status: implemented** in `models.py`, with `InteractionTypeAdmin` and the
+`0024_interactiontype.py` migration (schema + seven default rows + reverse).
+
 No `ro_iri` field. No Django model for assertions or revisions. Django only
 adds the `InteractionType` model/admin/migration and seeds it with a **data
 migration** (D24, `0024_interactiontype.py` plus the seven default rows).
@@ -1275,7 +1278,9 @@ Django tests are specified in W6.8.
    confidence; feature flag for inferred edges.
 6. **Phase 5 — Django InteractionType vocabulary:** model, admin,
    `0024_*` schema + data migration for the seven defaults; Django admin
-   becomes the editing surface.
+   becomes the editing surface. **Status: done** — `InteractionType` model,
+   `InteractionTypeAdmin`, `0024_interactiontype.py` (CreateModel + seeded
+   defaults + reverse), tests-only fixture, and 7 tests.
 7. **Phase 6 — Axum API + PostgreSQL (#67):** `mode` query, typed edge
    responses with `assertion_id`, interaction revision payload, required
    `db_pool`, idempotent Rust-owned schema (including the
