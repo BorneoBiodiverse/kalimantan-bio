@@ -293,15 +293,6 @@ pub enum AssertionStatus {
     Disputed,
 }
 
-/// Optional quantitative strength of an interaction.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct InteractionStrength {
-    /// Measured value, when known.
-    pub value: Option<f64>,
-    /// Unit of `value` (e.g. `count`, `g`).
-    pub unit: Option<String>,
-}
-
 /// Evidence and provenance attached to an assertion.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InteractionEvidence {
@@ -316,9 +307,6 @@ pub struct InteractionEvidence {
     /// Observation date or interval (free-form, e.g. `2024-03-01`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_at: Option<String>,
-    /// Optional measured strength.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub strength: Option<InteractionStrength>,
 }
 
 /// Interaction vocabulary row, owned by Django/PostgreSQL.

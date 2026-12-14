@@ -48,7 +48,7 @@ impl Default for InteractionQuery {
 pub struct InteractionGraph {
     /// Center node first, then the counterparties that appear in `edges`.
     pub nodes: Vec<NetworkNode>,
-    /// One edge per active assertion, ranked by confidence then strength.
+    /// One edge per active assertion, ranked by confidence then id.
     pub edges: Vec<RelationshipEdge>,
 }
 
@@ -174,11 +174,10 @@ pub fn build_interaction_graph(
     Ok(InteractionGraph { nodes, edges })
 }
 
-/// Rank assertions: confidence tier, then strength, then id.
+/// Rank assertions: confidence tier, then id.
 fn compare_assertions(left: &InteractionAssertion, right: &InteractionAssertion) -> Ordering {
     confidence_rank(right.confidence)
         .cmp(&confidence_rank(left.confidence))
-        .then_with(|| strength_key(right).total_cmp(&strength_key(left)))
         .then_with(|| left.id.cmp(&right.id))
 }
 
@@ -194,15 +193,6 @@ fn confidence_rank(confidence: InteractionConfidence) -> u8 {
         InteractionConfidence::Low => 1,
         InteractionConfidence::Inferred => 0,
     }
-}
-
-fn strength_key(assertion: &InteractionAssertion) -> f64 {
-    assertion
-        .evidence
-        .strength
-        .as_ref()
-        .and_then(|strength| strength.value)
-        .unwrap_or(f64::NEG_INFINITY)
 }
 
 #[cfg(test)]
@@ -223,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn sorts_by_confidence_then_strength_then_id() {
+    fn sorts_by_confidence_then_id() {
         let graph = graph(1, 50);
         let ids: Vec<u64> = graph
             .edges
@@ -231,8 +221,8 @@ mod tests {
             .filter_map(|edge| edge.assertion_id)
             .collect();
 
-        // 10 (high) → 14 (medium, strength 2.0) → 11 (medium, no strength) → 12 (low)
-        assert_eq!(ids, vec![10, 14, 11, 12]);
+        // 10 (high) → 11 (medium) → 14 (medium) → 12 (low)
+        assert_eq!(ids, vec![10, 11, 14, 12]);
     }
 
     #[test]
@@ -282,9 +272,10 @@ mod tests {
         let graph = graph(1, 2);
 
         assert_eq!(graph.edges.len(), 2);
-        assert_eq!(graph.nodes.len(), 2);
+        assert_eq!(graph.nodes.len(), 3);
         assert_eq!(graph.nodes[0].id, 1);
         assert_eq!(graph.nodes[1].id, 2);
+        assert_eq!(graph.nodes[2].id, 3);
     }
 
     #[test]

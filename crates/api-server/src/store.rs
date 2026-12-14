@@ -12,7 +12,7 @@ use tokio::sync::RwLock;
 use species_relationships::interaction::{RevisionAction, RevisionTarget};
 use species_relationships::types::{
     AssertionStatus, Direction, EvidenceBasis, InteractionAssertion, InteractionConfidence,
-    InteractionEvidence, InteractionStrength, InteractionType, RevisionStatus, SpeciesId,
+    InteractionEvidence, InteractionType, RevisionStatus, SpeciesId,
 };
 
 /// Current Unix time in seconds (0 before the epoch — dev only).
@@ -221,8 +221,6 @@ impl PgStore {
                 source_url TEXT,
                 locality TEXT,
                 observed_at TEXT,
-                strength_value DOUBLE PRECISION,
-                strength_unit TEXT,
                 confidence TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (status IN ('active', 'retracted', 'disputed')),
                 created_at BIGINT NOT NULL,
@@ -268,6 +266,14 @@ impl PgStore {
             .execute(&self.pool)
             .await
             .map_err(StoreError::unavailable)?;
+        sqlx::query(
+            "ALTER TABLE interaction_assertions \
+             DROP COLUMN IF EXISTS strength_value, \
+             DROP COLUMN IF EXISTS strength_unit",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(StoreError::unavailable)?;
 
         for statement in [
             "CREATE INDEX IF NOT EXISTS idx_interaction_subject ON interaction_assertions (subject_species_id)",
@@ -498,7 +504,7 @@ impl PgStore {
 const ASSERTION_SELECT: &str = r#"
     SELECT id, subject_species_id, object_species_id, interaction_type_id,
            direction, evidence_basis, source_url, locality, observed_at,
-           strength_value, strength_unit, confidence, status
+           confidence, status
     FROM interaction_assertions
 "#;
 
@@ -521,15 +527,13 @@ async fn apply_approved_target(
                 .evidence
                 .as_ref()
                 .ok_or_else(|| StoreError::Conflict("add revision has no evidence".to_string()))?;
-            let strength = evidence.strength.as_ref();
             sqlx::query(
                 r#"
                 INSERT INTO interaction_assertions
                     (subject_species_id, object_species_id, interaction_type_id,
                      direction, evidence_basis, source_url, locality, observed_at,
-                     strength_value, strength_unit, confidence, status,
-                     created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $12)
+                     confidence, status, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10, $10)
                 "#,
             )
             .bind(target.subject_species_id as i64)
@@ -540,8 +544,6 @@ async fn apply_approved_target(
             .bind(evidence.source.as_deref())
             .bind(evidence.locality.as_deref())
             .bind(evidence.observed_at.as_deref())
-            .bind(strength.and_then(|strength| strength.value))
-            .bind(strength.and_then(|strength| strength.unit.as_deref()))
             .bind(confidence_to_db(
                 target.confidence.unwrap_or(InteractionConfidence::Medium),
             ))
@@ -561,22 +563,19 @@ async fn apply_approved_target(
                     "update revision has no evidence".to_string(),
                 ));
             };
-            let strength = evidence.strength.as_ref();
             let rows = sqlx::query(
                 r#"
                 UPDATE interaction_assertions
                 SET evidence_basis = $1, source_url = $2, locality = $3,
-                    observed_at = $4, strength_value = $5, strength_unit = $6,
-                    confidence = COALESCE($7, confidence), updated_at = $8
-                WHERE id = $9 AND status = 'active'
+                    observed_at = $4, confidence = COALESCE($5, confidence),
+                    updated_at = $6
+                WHERE id = $7 AND status = 'active'
                 "#,
             )
             .bind(basis_to_db(evidence.basis))
             .bind(evidence.source.as_deref())
             .bind(evidence.locality.as_deref())
             .bind(evidence.observed_at.as_deref())
-            .bind(strength.and_then(|strength| strength.value))
-            .bind(strength.and_then(|strength| strength.unit.as_deref()))
             .bind(target.confidence.map(confidence_to_db))
             .bind(now as i64)
             .bind(assertion_id as i64)
@@ -692,17 +691,6 @@ fn revision_from_row(row: sqlx::postgres::PgRow) -> Result<InteractionRevision, 
 }
 
 fn evidence_from_columns(row: &sqlx::postgres::PgRow) -> Result<InteractionEvidence, StoreError> {
-    let value: Option<f64> = row
-        .try_get("strength_value")
-        .map_err(StoreError::unavailable)?;
-    let unit: Option<String> = row
-        .try_get("strength_unit")
-        .map_err(StoreError::unavailable)?;
-    let strength = if value.is_some() || unit.is_some() {
-        Some(InteractionStrength { value, unit })
-    } else {
-        None
-    };
     Ok(InteractionEvidence {
         basis: basis_from_db(
             row.try_get("evidence_basis")
@@ -713,7 +701,6 @@ fn evidence_from_columns(row: &sqlx::postgres::PgRow) -> Result<InteractionEvide
         observed_at: row
             .try_get("observed_at")
             .map_err(StoreError::unavailable)?,
-        strength,
     })
 }
 
@@ -1076,7 +1063,6 @@ mod postgres_tests {
                 source: Some("https://example.org/record".to_string()),
                 locality: Some("Gunung Palung".to_string()),
                 observed_at: None,
-                strength: None,
             }),
             confidence: Some(InteractionConfidence::High),
         }

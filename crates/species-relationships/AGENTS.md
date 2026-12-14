@@ -47,7 +47,7 @@ crates/species-relationships/
 |----------|-----------|---------|
 | `explore_relationships` | `fn explore_relationships(input: &[Species], query: &RelationshipQuery, weights: &ScoreWeights) -> Result<ExplorerResult, ExplorerError>` | Main pipeline: validate → evidence → score → rank → network |
 | `calculate_similarity` | `fn calculate_similarity(a: &Species, b: &Species, habitats_a: &HashSet<String>, habitats_b: &HashSet<String>, weights: &ScoreWeights) -> Result<TaxonomicScore, ValidationError>` | Pair-wise taxonomic similarity across taxonomy, habitat, characteristics (`calculate_relationship` is a deprecated alias) |
-| `build_interaction_graph` | `fn build_interaction_graph(snapshot: &InteractionSnapshot, center_id: SpeciesId, limit: usize) -> Result<InteractionGraph, ExplorerError>` | Interaction nodes and one edge per non-retracted assertion, ranked by confidence/strength/id |
+| `build_interaction_graph` | `fn build_interaction_graph(snapshot: &InteractionSnapshot, center_id: SpeciesId, query: &InteractionQuery) -> Result<InteractionGraph, ExplorerError>` | Interaction nodes and one edge per non-retracted assertion, ranked by confidence then id |
 | `validate_snapshot` | `fn validate_snapshot(snapshot: &InteractionSnapshot) -> Result<(), ExplorerError>` | Assertion-graph checks: self-loops, unknown refs, direction mismatch, duplicates |
 | `interaction::validate_revision` | `fn validate_revision(snapshot: &InteractionSnapshot, proposal: &RevisionProposal) -> Result<RevisionTarget, ExplorerError>` | Validate and resolve an interaction revision |
 | `interaction::apply_revision` | `fn apply_revision(snapshot: &InteractionSnapshot, target: &RevisionTarget) -> InteractionSnapshot` | Pure, idempotent add/update/retract application |

@@ -11,7 +11,7 @@ use kalimantanbio_shared::core::{Species, Taxonomy};
 
 use crate::types::{
     AssertionStatus, Direction, EvidenceBasis, InteractionAssertion, InteractionConfidence,
-    InteractionEvidence, InteractionSnapshot, InteractionStrength, InteractionType, ScoreWeights,
+    InteractionEvidence, InteractionSnapshot, InteractionType, ScoreWeights,
 };
 
 /// Mengubah daftar label menjadi himpunan label yang telah dinormalisasi.
@@ -187,20 +187,12 @@ pub(crate) fn interaction_types() -> Vec<InteractionType> {
     ]
 }
 
-fn interaction_evidence(
-    basis: EvidenceBasis,
-    locality: &str,
-    strength: Option<f64>,
-) -> InteractionEvidence {
+fn interaction_evidence(basis: EvidenceBasis, locality: &str) -> InteractionEvidence {
     InteractionEvidence {
         basis,
         source: Some(format!("synthetic:record:{locality}")),
         locality: Some(locality.to_string()),
         observed_at: None,
-        strength: strength.map(|value| InteractionStrength {
-            value: Some(value),
-            unit: Some("count".to_string()),
-        }),
     }
 }
 
@@ -214,7 +206,6 @@ fn interaction_assertion(
     basis: EvidenceBasis,
     confidence: InteractionConfidence,
     locality: &str,
-    strength: Option<f64>,
     status: AssertionStatus,
 ) -> InteractionAssertion {
     InteractionAssertion {
@@ -223,7 +214,7 @@ fn interaction_assertion(
         object_id: object,
         interaction_type_id: type_id,
         direction,
-        evidence: interaction_evidence(basis, locality, strength),
+        evidence: interaction_evidence(basis, locality),
         confidence,
         status,
     }
@@ -272,7 +263,6 @@ pub(crate) fn interaction_scenario() -> InteractionSnapshot {
                 EvidenceBasis::Literature,
                 InteractionConfidence::High,
                 "Gunung Palung",
-                Some(5.0),
                 AssertionStatus::Active,
             ),
             interaction_assertion(
@@ -284,7 +274,6 @@ pub(crate) fn interaction_scenario() -> InteractionSnapshot {
                 EvidenceBasis::PreservedSpecimen,
                 InteractionConfidence::Medium,
                 "Danum Valley",
-                None,
                 AssertionStatus::Active,
             ),
             interaction_assertion(
@@ -296,7 +285,6 @@ pub(crate) fn interaction_scenario() -> InteractionSnapshot {
                 EvidenceBasis::HumanObservation,
                 InteractionConfidence::Low,
                 "Danum Valley",
-                None,
                 AssertionStatus::Active,
             ),
             interaction_assertion(
@@ -308,7 +296,6 @@ pub(crate) fn interaction_scenario() -> InteractionSnapshot {
                 EvidenceBasis::Literature,
                 InteractionConfidence::High,
                 "Gunung Palung",
-                None,
                 AssertionStatus::Retracted,
             ),
             interaction_assertion(
@@ -320,7 +307,6 @@ pub(crate) fn interaction_scenario() -> InteractionSnapshot {
                 EvidenceBasis::MachineObservation,
                 InteractionConfidence::Medium,
                 "Gunung Palung",
-                Some(2.0),
                 AssertionStatus::Disputed,
             ),
         ],

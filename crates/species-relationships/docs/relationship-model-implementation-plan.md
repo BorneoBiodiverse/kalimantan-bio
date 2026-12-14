@@ -222,13 +222,6 @@ pub struct InteractionAssertion {
 }
 ```
 
-```rust
-pub struct InteractionStrength {
-    pub value: Option<f64>,
-    pub unit: Option<String>,
-}
-```
-
 Supporting enums:
 
 ```rust
@@ -285,11 +278,11 @@ use the full species list.
 |---|---|---|
 | Edge source | Derived from `Species.taxonomy`, `habitats`, `characteristics` | Explicit `InteractionAssertion` records |
 | Direction | Undirected | `Directed` or `Undirected` |
-| Score | Taxonomic similarity / affinity | Evidence confidence, optional strength |
+| Score | Taxonomic similarity / affinity | Evidence confidence |
 | Revision | Not revisionable in Module 2 | Revisionable via interaction revision queue |
 | Kingdom filter | Allowed as a similarity heuristic | Must not block legitimate cross-kingdom interactions |
 | Graph style | Undirected edges | Directed edges; two-way shown as two edges or one undirected edge |
-| Ranking | Taxonomic affinity, then score | Evidence tier/confidence, then strength, then id |
+| Ranking | Taxonomic affinity, then score | Evidence tier/confidence, then id |
 | Missing data | Coverage of similarity dimensions | `Unknown`, never interpreted as "no interaction" |
 | `related` list | Populated and grouped by affinity | Always present but empty; the graph comes from `network.edges` |
 | Kingdom gate | Applied to candidate filtering | Never applied |
@@ -399,7 +392,6 @@ to `TaxonomicScore` stays internal.
           "direction": "directed",
           "confidence": "high",
           "status": "active",
-          "strength": { "value": null, "unit": null },
           "evidence": [
             {
               "basis": "literature",
@@ -456,8 +448,7 @@ Response invariants enforced by tests:
     "basis": "literature",
     "source": "https://doi.org/...",
     "locality": null,
-    "observed_at": null,
-    "strength": null
+    "observed_at": null
   },
   "reason": "Published record of Pongo pygmaeus feeding on Ficus obscura.",
   "citation_url": "https://..."
@@ -483,8 +474,8 @@ Update/retract form (`action` is `update` or `retract`):
   `direction` from that assertion and stores them on the revision row for
   audit. Fields that are also sent must match the assertion, otherwise
   `400 invalid_revision`.
-- `update` may replace evidence, `strength`, `locality`, `observed_at`, and
-  `confidence`; omitted fields keep their current value.
+- `update` may replace evidence, `locality`, `observed_at`, and `confidence`;
+  omitted fields keep their current value.
 - `retract` affects exactly one assertion and never cascades to other rows.
 
 ### 5.2 Validation
@@ -673,7 +664,7 @@ sequenceDiagram
   disputed assertions are included with `status = disputed`. Directed edges
   stay `source = subject`, `target = object` even when the center is the
   object.
-- Rank edges by confidence tier, then strength, then assertion id. This is
+- Rank edges by confidence tier, then assertion id. This is
   the "confidence aggregation" for v1: observations are ranked, not merged,
   because merging would make the retract/update target ambiguous (D19).
 - `limit` is `1..=50`; assertions whose interaction type or counterparty
@@ -808,8 +799,6 @@ CREATE TABLE IF NOT EXISTS interaction_assertions (
     source_url TEXT,
     locality TEXT,
     observed_at TEXT,
-    strength_value DOUBLE PRECISION,
-    strength_unit TEXT,
     confidence TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('active', 'retracted', 'disputed')),
     created_at BIGINT NOT NULL,
@@ -940,8 +929,8 @@ assertions/revisions keep a valid reference.
     `invalid_revision`) to actionable messages.
 - `revision_client.py`
   - replace the habitat/characteristic payload with subject/object species,
-    interaction type, direction, evidence, locality/date, strength, reason,
-    and citation URL.
+    interaction type, direction, evidence, locality/date, reason, and
+    citation URL.
   - send `add`, `update`, and `retract` actions.
   - keep owner-key handling and existing HTTP error mapping.
 - Both clients stay thin: no scoring, inference, or validation duplication.
@@ -983,7 +972,6 @@ assertions/revisions keep a valid reference.
   - `source_url` / `doi`,
   - `locality`,
   - `observed_at`,
-  - `strength_value` + `strength_unit` (optional),
   - `reason`,
   - `citation_url`,
   - honeypot.
@@ -994,8 +982,11 @@ assertions/revisions keep a valid reference.
 - Validation mirrors the Axum contract but remains user-facing; the API is
   still authoritative. Do not re-implement type/kingdom plausibility (D22).
 - Remove `field`, `value`, and habitat/characteristic choices.
-- For large species tables, use an autocomplete/select2-style widget or a
-  search-backed endpoint instead of loading every species into a `<select>`.
+- For large species tables, use a searchable picker instead of loading every
+  species into a plain `<select>`. Implemented with an Alpine
+  `searchableSelect` component for object species and interaction type; no new
+  frontend dependency. Required fields carry the existing `*` marker.
+- Strength value/unit was removed from the form, API, domain, and database.
 - Do not hardcode interaction-type choices in Python or JavaScript; read them
   from `InteractionType` (form) and the API response (display).
 
@@ -1040,7 +1031,7 @@ browser-test runner in the repo.
 - Make the widget mode-aware (`data-mode` on the graph element).
 - Taxonomic mode: undirected edges, similarity styling, no arrowheads.
 - Interaction mode: directed edges with arrowheads; edge color by interaction
-  type; dashed style for inferred; width by strength where available.
+  type; dashed style for inferred.
 - Two-way interactions: render A→B and B→A as distinct directed edges with
   slight curvature/offset, or as one undirected edge only when the interaction
   type is explicitly undirected. Never collapse a two-way pair into a
@@ -1063,6 +1054,9 @@ labels, retract flow, and empty states.
 - Add Indonesian/English strings for the toggle, interaction labels, evidence
   fields, and error messages; update locale files.
 - Ensure the toggle is keyboard-accessible and does not rely on color alone.
+- Dynamic enum words (basis, direction, confidence, action, status) go through
+  the `interaction_term` template filter, so UI chrome translates while the
+  Django-owned vocabulary labels stay canonical English.
 
 #### W6.7 Seed/demo data
 

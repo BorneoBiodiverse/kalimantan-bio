@@ -21,8 +21,6 @@ pub(crate) const LOCALITY_MAX_CHARS: usize = 200;
 pub(crate) const OBSERVED_AT_MAX_CHARS: usize = 64;
 /// Maximum length of an evidence source reference, in characters.
 pub(crate) const SOURCE_MAX_CHARS: usize = 500;
-/// Maximum length of a strength unit, in characters.
-pub(crate) const UNIT_MAX_CHARS: usize = 40;
 
 /// Mutation an interaction revision applies to the assertion graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,26 +613,6 @@ fn check_evidence(evidence: &InteractionEvidence) -> Result<(), ExplorerError> {
             )));
         }
     }
-    if let Some(strength) = &evidence.strength {
-        if strength.value.is_none() && strength.unit.is_none() {
-            return Err(invalid("strength requires a value or a unit"));
-        }
-        if let Some(value) = strength.value {
-            if !value.is_finite() || value < 0.0 {
-                return Err(invalid(
-                    "strength value must be a finite non-negative number",
-                ));
-            }
-        }
-        if let Some(unit) = strength.unit.as_deref() {
-            let unit = unit.trim();
-            if unit.is_empty() || unit.chars().count() > UNIT_MAX_CHARS {
-                return Err(invalid(format!(
-                    "strength unit must be 1..={UNIT_MAX_CHARS} characters"
-                )));
-            }
-        }
-    }
     Ok(())
 }
 
@@ -674,7 +652,6 @@ mod tests {
             source: source.map(str::to_string),
             locality: locality.map(str::to_string),
             observed_at: None,
-            strength: None,
         }
     }
 

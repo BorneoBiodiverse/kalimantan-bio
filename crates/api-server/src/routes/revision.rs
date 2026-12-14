@@ -503,7 +503,6 @@ mod tests {
                 source: Some("https://example.org/record".to_string()),
                 locality: Some("Gunung Palung".to_string()),
                 observed_at: None,
-                strength: None,
             },
             confidence: InteractionConfidence::High,
             status: AssertionStatus::Active,
