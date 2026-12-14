@@ -64,7 +64,7 @@ pub struct AttributeEvidence {
 }
 
 /// Relationship score for a pair of species.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RelationshipScore {
     /// Combined score.
     pub total: f64,
@@ -92,7 +92,7 @@ pub struct RelatedSpecies {
 }
 
 /// Network node.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NetworkNode {
     /// Species identifier.
     pub id: SpeciesId,
@@ -369,7 +369,7 @@ pub struct InteractionSnapshot {
 }
 
 /// One typed edge in a relationship response.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RelationshipEdge {
     /// Edge kind; exactly one kind per response.
     pub kind: RelationshipKind,

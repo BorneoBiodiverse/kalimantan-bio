@@ -649,14 +649,27 @@ sequenceDiagram
 
 ### W3 — Interaction mode
 
-- Load/seed interaction assertions.
-- Validate assertion graph (self-loops, duplicate active edges, type
-  compatibility). Type/kingdom plausibility is intentionally not checked
-  (D22).
-- Build directed/undirected interaction edges.
-- Add observed-edge confidence aggregation.
+- Load/seed interaction assertions. Phase 2 ships a synthetic
+  `test_fixtures::interaction_scenario`; the curated Borneo
+  GloBI/literature fixture lands with the Phase 6 seed loader (no fabricated
+  citations are committed as demo data).
+- Validate the assertion graph in `interaction::validate::validate_snapshot`:
+  self-loops, unknown species/types, direction mismatches, and duplicate
+  active assertions. Deactivated types stay valid for historical assertions;
+  only new revisions reject them. Type/kingdom plausibility is intentionally
+  not checked (D22).
+- Build interaction edges in `interaction::edges::build_interaction_graph`.
+  Edges map one-to-one to non-retracted assertions and keep `assertion_id`;
+  disputed assertions are included with `status = disputed`. Directed edges
+  stay `source = subject`, `target = object` even when the center is the
+  object.
+- Rank edges by confidence tier, then strength, then assertion id. This is
+  the "confidence aggregation" for v1: observations are ranked, not merged,
+  because merging would make the retract/update target ambiguous (D19).
+- `limit` is `1..=50`; assertions whose interaction type or counterparty
+  species is missing are skipped so one stale row cannot blank the graph.
 - Add v1 inferred-edge rules behind a feature flag or `include_inferred` query
-  parameter.
+  parameter (Phase 4; no inference exists in Phase 2).
 
 ### W4 — Revision
 
@@ -1069,14 +1082,18 @@ Django tests are specified in W6.8.
 
 | File | Change |
 |---|---|
-| `crates/species-relationships/src/types.rs` | New mode/kind/assertion types; rework revision fields |
+| `crates/species-relationships/src/types.rs` | Interaction types, mode/kind/edge, assertion/snapshot |
+| `crates/species-relationships/src/interaction/edges.rs` | `build_interaction_graph`, ranking, limit |
+| `crates/species-relationships/src/interaction/validate.rs` | `validate_snapshot` assertion-graph checks |
+| `crates/species-relationships/src/interaction/revision.rs` | `validate_revision`, `apply_revision`, `apply_approved_revisions` |
 | `crates/species-relationships/src/scoring.rs` | Rename to taxonomic similarity; keep deprecated alias |
 | `crates/species-relationships/src/evidence.rs` | Taxonomic evidence only; add trait/niche evidence later |
 | `crates/species-relationships/src/discovery.rs` | Branch by mode; kingdom gate only for taxonomic mode |
 | `crates/species-relationships/src/network.rs` | Build typed edges; one kind per response |
-| `crates/species-relationships/src/revision.rs` | Rewrite against `InteractionSnapshot` |
+| `crates/species-relationships/src/revision.rs` | Legacy species-attribute revision functions; deleted in Phase 6 |
 | `crates/species-relationships/src/lib.rs` | Mode parameter; new re-exports |
-| `crates/species-relationships/src/interaction/` | New module: assertion validation, evidence, inference |
+| `crates/species-relationships/src/interaction/` | Assertion edges, graph validation, revision engine (inference lands in Phase 4) |
+| `crates/species-relationships/src/test_fixtures.rs` | Synthetic interaction scenario (types, active/disputed/retracted assertions) |
 | `crates/species-relationships/tests/` | Mode, revision, and interaction integration tests |
 | `crates/species-relationships/docs/` | This plan and follow-up notes |
 | `crates/api-server/src/routes/relationship.rs` | `mode` query; response shape; unit tests use the shared `test_state` helper |
@@ -1234,8 +1251,12 @@ Django tests are specified in W6.8.
    revision API stays untouched until Phase 6); keep taxonomic behavior
    unchanged. **Status: done** — `types.rs` interaction types and
    `src/interaction/revision.rs` (+19 tests).
-3. **Phase 2 — Rust observed interactions:** add seed fixture; return
-   interaction edges with provenance; keep inference disabled.
+3. **Phase 2 — Rust observed interactions:** add the synthetic interaction
+   scenario; build and validate observed interaction edges with provenance;
+   keep inference disabled. **Status: done** — `interaction::edges` (+9
+   tests) and `interaction::validate` (+7 tests). The curated Borneo seed
+   fixture is deferred to Phase 6; fabricated interaction records are not
+   committed as demo data.
 4. **Phase 3 — Rust taxonomic cleanup:** rename scoring to similarity; keep
    current weights as a documented heuristic; remove interaction claims from
    taxonomic explanations.
