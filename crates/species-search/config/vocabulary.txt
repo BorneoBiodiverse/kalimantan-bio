@@ -1,0 +1,204 @@
+﻿# Vocabulary Module 1 - Intelligent Species Search
+# Format alias = nilai
+# Jangan menghapus nama section dalam tanda kurung.
+
+[iucn]
+cr = CR
+critically-endangered = CR
+critically_endangered = CR
+kritis = CR
+en = EN
+endangered = EN
+genting = EN
+vu = VU
+vulnerable = VU
+rentan = VU
+nt = NT
+near-threatened = NT
+near_threatened = NT
+hampir-terancam = NT
+lc = LC
+least-concern = LC
+least_concern = LC
+risiko-rendah = LC
+dd = DD
+data-deficient = DD
+data_deficient = DD
+kurang-data = DD
+ew = EW
+extinct-in-the-wild = EW
+punah-di-alam = EW
+ex = EX
+extinct = EX
+punah = EX
+
+[cites]
+appendix-i = Appendix I
+appendix_i = Appendix I
+appendix-1 = Appendix I
+appendix-ii = Appendix II
+appendix_ii = Appendix II
+appendix-2 = Appendix II
+appendix-iii = Appendix III
+appendix_iii = Appendix III
+appendix-3 = Appendix III
+not-listed = Not Listed
+not_listed = Not Listed
+
+[cites_prefixed]
+i = Appendix I
+1 = Appendix I
+ii = Appendix II
+2 = Appendix II
+iii = Appendix III
+3 = Appendix III
+none = Not Listed
+
+[p106]
+dilindungi = Dilindungi
+protected = Dilindungi
+tidak-dilindungi = Tidak Dilindungi
+tidak_dilindungi = Tidak Dilindungi
+unprotected = Tidak Dilindungi
+bebas = Tidak Dilindungi
+
+[booleans]
+true = True
+1 = True
+yes = True
+ya = True
+false = False
+0 = False
+no = False
+tidak = False
+
+[verified_keywords]
+terverifikasi = True
+verified = True
+
+[species_type]
+endemik = Endemic
+endemic = Endemic
+asli = Native
+native = Native
+introduksi = Introduced
+introduced = Introduced
+invasif = Invasive
+invasive = Invasive
+
+[kingdom]
+hewan = Animalia
+satwa = Animalia
+fauna = Animalia
+binatang = Animalia
+animalia = Animalia
+animal = Animalia
+animals = Animalia
+tumbuhan = Plantae
+tanaman = Plantae
+flora = Plantae
+pohon = Plantae
+plantae = Plantae
+plant = Plantae
+plants = Plantae
+jamur = Fungi
+fungi = Fungi
+fungus = Fungi
+mushroom = Fungi
+mushrooms = Fungi
+
+[class]
+mamalia = Mammalia
+mammalia = Mammalia
+mammal = Mammalia
+mammals = Mammalia
+menyusui = Mammalia
+reptil = Reptilia
+reptilia = Reptilia
+reptile = Reptilia
+reptiles = Reptilia
+melata = Reptilia
+aves = Aves
+burung = Aves
+unggas = Aves
+bird = Aves
+birds = Aves
+amfibi = Amphibia
+amphibia = Amphibia
+amphibian = Amphibia
+amphibians = Amphibia
+ikan = Actinopterygii
+pisces = Actinopterygii
+fish = Actinopterygii
+fishes = Actinopterygii
+actinopterygii = Actinopterygii
+serangga = Insecta
+insekta = Insecta
+insecta = Insecta
+insect = Insecta
+insects = Insecta
+arachnida = Arachnida
+arachnid = Arachnida
+arachnids = Arachnida
+laba-laba = Arachnida
+labalaba = Arachnida
+spider = Arachnida
+spiders = Arachnida
+magnoliopsida = Magnoliopsida
+dikotil = Magnoliopsida
+dicot = Magnoliopsida
+dicotyledon = Magnoliopsida
+liliopsida = Liliopsida
+monokotil = Liliopsida
+monocot = Liliopsida
+monocotyledon = Liliopsida
+pinopsida = Pinopsida
+konifer = Pinopsida
+conifer = Pinopsida
+gymnospermae = Pinopsida
+
+[prefixes]
+iucn = iucn
+status = status
+p106 = p106
+protection = p106
+perlindungan = p106
+type = species_type
+species_type = species_type
+origin = species_type
+tipe = species_type
+asal = species_type
+cites = cites
+kingdom_id = kingdom_id
+class_id = class_id
+kingdom = kingdom
+kerajaan = kingdom
+class = class
+kelas = class
+kategori = category
+category = category
+order = order
+ordo = order
+family = family
+famili = family
+genus = genus
+verified = is_verified
+is_verified = is_verified
+terverifikasi = is_verified
+
+[phrases]
+extinct in the wild => extinct-in-the-wild
+critically endangered => critically-endangered
+least concern => least-concern
+data deficient => data-deficient
+near threatened => near-threatened
+punah di alam => punah-di-alam
+hampir terancam => hampir-terancam
+risiko rendah => risiko-rendah
+kurang data => kurang-data
+tidak dilindungi => tidak-dilindungi
+appendix i => appendix-i
+appendix ii => appendix-ii
+appendix iii => appendix-iii
+not listed => not-listed
+laba laba => laba-laba

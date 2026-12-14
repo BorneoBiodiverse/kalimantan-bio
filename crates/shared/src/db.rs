@@ -1,10 +1,133 @@
-//! Database access layer: connection pooling and species queries.
+//! Database access layer: connection pooling and PostgreSQL species queries.
 
 use std::collections::HashSet;
 
-use sqlx::{postgres::PgPoolOptions, Pool, Postgres, Row};
+use sqlx::postgres::{PgPoolOptions, PgRow};
+use sqlx::{Pool, Postgres, Row};
 
 use crate::core::{Observation, Species, Taxonomy};
+
+/// Base SQL selecting all [`Species`] fields joined with the full taxonomy
+/// hierarchy and aggregated observation statistics from PostgreSQL.
+const SELECT_SPECIES_SQL: &str = r#"
+SELECT
+    s.id,
+    s.scientific_name,
+    s.common_name,
+    s.description,
+    s.type AS species_type,
+    s.iucn,
+    s.cites,
+    s.p106,
+    s.is_verified,
+    NULLIF(s.image, '') AS image_url,
+    k.id AS kingdom_id,
+    k.name AS kingdom,
+    p.id AS phylum_division_id,
+    p.name AS phylum_division,
+    c.id AS class_id,
+    c.name AS class,
+    o.id AS order_id,
+    o.name AS "order",
+    f.id AS family_id,
+    f.name AS family,
+    g.id AS genus_id,
+    g.name AS genus,
+    COALESCE(obs.observation_count, 0)::integer AS observation_count,
+    COALESCE(obs.recorded_individuals_total, 0)::integer AS recorded_individuals_total,
+    obs.latest_observation_year::integer AS latest_observation_year,
+    to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+    to_char(s.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+FROM repository_species s
+INNER JOIN repository_genus g ON g.id = s.genus_id
+INNER JOIN repository_family f ON f.id = g.family_id
+INNER JOIN repository_order o ON o.id = f.order_id
+INNER JOIN repository_class c ON c.id = o.class_field_id
+INNER JOIN repository_phylumdivision p ON p.id = c.phylum_division_id
+INNER JOIN repository_kingdom k ON k.id = p.kingdom_id
+LEFT JOIN (
+    SELECT
+        species_id,
+        COUNT(*)::integer AS observation_count,
+        COALESCE(SUM(count), 0)::integer AS recorded_individuals_total,
+        MAX(EXTRACT(YEAR FROM date))::integer AS latest_observation_year
+    FROM borneo_gis_observation
+    GROUP BY species_id
+) obs ON obs.species_id = s.id
+"#;
+
+/// Safely converts a non-negative PostgreSQL `BIGINT` (`i64`) into `u64`.
+fn pg_id(row: &PgRow, column: &str) -> Result<u64, sqlx::Error> {
+    let raw: i64 = row.try_get(column)?;
+    u64::try_from(raw).map_err(|err| sqlx::Error::ColumnDecode {
+        index: column.to_string(),
+        source: Box::new(err),
+    })
+}
+
+/// Maps a PostgreSQL query row into a domain [`Species`] record.
+fn row_to_species(row: &PgRow) -> Result<Species, sqlx::Error> {
+    let obs_count: i32 = row.try_get("observation_count")?;
+    let total_ind: i32 = row.try_get("recorded_individuals_total")?;
+    let latest_year: Option<i32> = row.try_get("latest_observation_year")?;
+
+    Ok(Species {
+        id: pg_id(row, "id")?,
+        scientific_name: row.try_get("scientific_name")?,
+        common_name: row.try_get("common_name")?,
+        description: row.try_get("description")?,
+        species_type: row.try_get("species_type")?,
+        iucn: row.try_get("iucn")?,
+        cites: row.try_get("cites")?,
+        p106: row.try_get("p106")?,
+        is_verified: row.try_get("is_verified")?,
+        image_url: row.try_get("image_url")?,
+        taxonomy: Taxonomy {
+            kingdom: row.try_get("kingdom")?,
+            kingdom_id: pg_id(row, "kingdom_id")?,
+            phylum_division: row.try_get("phylum_division")?,
+            phylum_division_id: pg_id(row, "phylum_division_id")?,
+            class: row.try_get("class")?,
+            class_id: pg_id(row, "class_id")?,
+            order: row.try_get("order")?,
+            order_id: pg_id(row, "order_id")?,
+            family: row.try_get("family")?,
+            family_id: pg_id(row, "family_id")?,
+            genus: row.try_get("genus")?,
+            genus_id: pg_id(row, "genus_id")?,
+        },
+        habitats: HashSet::new(),
+        characteristics: HashSet::new(),
+        observation_count: u32::try_from(obs_count).unwrap_or(0),
+        recorded_individuals_total: u32::try_from(total_ind).unwrap_or(0),
+        latest_observation_year: latest_year.and_then(|y| u32::try_from(y).ok()),
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+/// Maps a PostgreSQL observation row into a domain [`Observation`] record.
+fn row_to_observation(row: &PgRow) -> Result<Observation, sqlx::Error> {
+    let kab_id: Option<i64> = row.try_get("kabupaten_id")?;
+
+    Ok(Observation {
+        id: pg_id(row, "id")?,
+        species_id: pg_id(row, "species_id")?,
+        latitude: row.try_get("latitude")?,
+        longitude: row.try_get("longitude")?,
+        date: row.try_get("date")?,
+        count: row.try_get("count")?,
+        is_verified: row.try_get("is_verified")?,
+        source_method: row.try_get("source_method")?,
+        kabupaten_id: kab_id.and_then(|v| u64::try_from(v).ok()).unwrap_or(0),
+        kabupaten_name: row
+            .try_get::<Option<String>, _>("kabupaten_name")?
+            .unwrap_or_default(),
+        province_name: row
+            .try_get::<Option<String>, _>("province_name")?
+            .unwrap_or_default(),
+    })
+}
 
 /// Create a database connection pool.
 ///
@@ -27,21 +150,9 @@ use crate::core::{Observation, Species, Taxonomy};
 /// ```
 pub async fn create_pool(database_url: &str) -> Result<Pool<Postgres>, sqlx::Error> {
     PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(5)
         .connect(database_url)
         .await
-}
-
-/// Convert a PostgreSQL BIGINT into a non-negative u64.
-fn to_u64(value: i64, field: &str) -> Result<u64, sqlx::Error> {
-    u64::try_from(value)
-        .map_err(|_| sqlx::Error::Protocol(format!("Invalid negative value for {field}: {value}")))
-}
-
-/// Convert a PostgreSQL BIGINT into a non-negative u32.
-fn to_u32(value: i64, field: &str) -> Result<u32, sqlx::Error> {
-    u32::try_from(value)
-        .map_err(|_| sqlx::Error::Protocol(format!("Value out of range for {field}: {value}")))
 }
 
 /// Fetch all species from the database.
@@ -52,7 +163,7 @@ fn to_u32(value: i64, field: &str) -> Result<u32, sqlx::Error> {
 ///
 /// # Returns
 ///
-/// The full list of species, or a [`sqlx::Error`].
+/// The full list of species ordered by `id`, or a [`sqlx::Error`].
 ///
 /// # Used By
 ///
@@ -68,138 +179,9 @@ fn to_u32(value: i64, field: &str) -> Result<u32, sqlx::Error> {
 /// let all = fetch_all_species(&pool).await?;
 /// ```
 pub async fn fetch_all_species(pool: &Pool<Postgres>) -> Result<Vec<Species>, sqlx::Error> {
-    let rows = sqlx::query(
-        r#"
-        SELECT
-            s.id,
-            s.scientific_name,
-            s.common_name,
-            s.description,
-            s.type AS species_type,
-            s.iucn,
-            s.cites,
-            s.p106,
-            s.is_verified,
-            s.image AS image_url,
-            s.created_at::text AS created_at,
-            s.updated_at::text AS updated_at,
-
-            g.id AS genus_id,
-            g.name AS genus_name,
-
-            f.id AS family_id,
-            f.name AS family_name,
-
-            ord.id AS order_id,
-            ord.name AS order_name,
-
-            c.id AS class_id,
-            c.name AS class_name,
-
-            pd.id AS phylum_division_id,
-            pd.name AS phylum_division_name,
-
-            k.id AS kingdom_id,
-            k.name AS kingdom_name,
-
-            (
-                SELECT COUNT(*)
-                FROM borneo_gis_observation o
-                WHERE o.species_id = s.id
-            )::bigint AS observation_count,
-
-            (
-                SELECT COALESCE(SUM(o.count), 0)
-                FROM borneo_gis_observation o
-                WHERE o.species_id = s.id
-            )::bigint AS recorded_individuals_total,
-
-            (
-                SELECT EXTRACT(YEAR FROM MAX(o.date))::integer
-                FROM borneo_gis_observation o
-                WHERE o.species_id = s.id
-            ) AS latest_observation_year
-
-        FROM repository_species s
-        INNER JOIN repository_genus g
-            ON s.genus_id = g.id
-        INNER JOIN repository_family f
-            ON g.family_id = f.id
-        INNER JOIN repository_order ord
-            ON f.order_id = ord.id
-        INNER JOIN repository_class c
-            ON ord.class_field_id = c.id
-        INNER JOIN repository_phylumdivision pd
-            ON c.phylum_division_id = pd.id
-        INNER JOIN repository_kingdom k
-            ON pd.kingdom_id = k.id
-
-        ORDER BY s.id
-        "#,
-    )
-    .fetch_all(pool)
-    .await?;
-
-    let mut species_list = Vec::with_capacity(rows.len());
-
-    for row in rows {
-        let id = to_u64(row.try_get("id")?, "species.id")?;
-
-        let taxonomy = Taxonomy {
-            kingdom: row.try_get("kingdom_name")?,
-            kingdom_id: to_u64(row.try_get("kingdom_id")?, "kingdom.id")?,
-
-            phylum_division: row.try_get("phylum_division_name")?,
-            phylum_division_id: to_u64(row.try_get("phylum_division_id")?, "phylum_division.id")?,
-
-            class: row.try_get("class_name")?,
-            class_id: to_u64(row.try_get("class_id")?, "class.id")?,
-
-            order: row.try_get("order_name")?,
-            order_id: to_u64(row.try_get("order_id")?, "order.id")?,
-
-            family: row.try_get("family_name")?,
-            family_id: to_u64(row.try_get("family_id")?, "family.id")?,
-
-            genus: row.try_get("genus_name")?,
-            genus_id: to_u64(row.try_get("genus_id")?, "genus.id")?,
-        };
-
-        let latest_year: Option<i32> = row.try_get("latest_observation_year")?;
-
-        let latest_observation_year = latest_year
-            .map(|year| {
-                u32::try_from(year)
-                    .map_err(|_| sqlx::Error::Protocol(format!("Invalid observation year: {year}")))
-            })
-            .transpose()?;
-
-        species_list.push(Species {
-            id,
-            scientific_name: row.try_get("scientific_name")?,
-            common_name: row.try_get("common_name")?,
-            description: row.try_get("description")?,
-            species_type: row.try_get("species_type")?,
-            iucn: row.try_get("iucn")?,
-            cites: row.try_get("cites")?,
-            p106: row.try_get("p106")?,
-            is_verified: row.try_get("is_verified")?,
-            image_url: row.try_get("image_url")?,
-            taxonomy,
-            habitats: HashSet::new(),
-            characteristics: HashSet::new(),
-            observation_count: to_u32(row.try_get("observation_count")?, "observation_count")?,
-            recorded_individuals_total: to_u32(
-                row.try_get("recorded_individuals_total")?,
-                "recorded_individuals_total",
-            )?,
-            latest_observation_year,
-            created_at: row.try_get("created_at")?,
-            updated_at: row.try_get("updated_at")?,
-        });
-    }
-
-    Ok(species_list)
+    let sql = format!("{SELECT_SPECIES_SQL} ORDER BY s.id ASC");
+    let rows = sqlx::query(&sql).fetch_all(pool).await?;
+    rows.iter().map(row_to_species).collect()
 }
 
 /// Fetch a single species by identifier.
@@ -229,140 +211,15 @@ pub async fn fetch_species_by_id(
     pool: &Pool<Postgres>,
     id: u64,
 ) -> Result<Option<Species>, sqlx::Error> {
-    let id = i64::try_from(id)
-        .map_err(|_| sqlx::Error::Protocol(format!("Invalid species ID: {id}")))?;
-
-    let row = sqlx::query(
-        r#"
-        SELECT
-            s.id,
-            s.scientific_name,
-            s.common_name,
-            s.description,
-            s.type AS species_type,
-            s.iucn,
-            s.cites,
-            s.p106,
-            s.is_verified,
-            s.image AS image_url,
-            s.created_at::text AS created_at,
-            s.updated_at::text AS updated_at,
-
-            g.id AS genus_id,
-            g.name AS genus_name,
-
-            f.id AS family_id,
-            f.name AS family_name,
-
-            ord.id AS order_id,
-            ord.name AS order_name,
-
-            c.id AS class_id,
-            c.name AS class_name,
-
-            pd.id AS phylum_division_id,
-            pd.name AS phylum_division_name,
-
-            k.id AS kingdom_id,
-            k.name AS kingdom_name,
-
-            (
-                SELECT COUNT(*)
-                FROM borneo_gis_observation o
-                WHERE o.species_id = s.id
-            )::bigint AS observation_count,
-
-            (
-                SELECT COALESCE(SUM(o.count), 0)
-                FROM borneo_gis_observation o
-                WHERE o.species_id = s.id
-            )::bigint AS recorded_individuals_total,
-
-            (
-                SELECT EXTRACT(YEAR FROM MAX(o.date))::integer
-                FROM borneo_gis_observation o
-                WHERE o.species_id = s.id
-            ) AS latest_observation_year
-
-        FROM repository_species s
-        INNER JOIN repository_genus g
-            ON s.genus_id = g.id
-        INNER JOIN repository_family f
-            ON g.family_id = f.id
-        INNER JOIN repository_order ord
-            ON f.order_id = ord.id
-        INNER JOIN repository_class c
-            ON ord.class_field_id = c.id
-        INNER JOIN repository_phylumdivision pd
-            ON c.phylum_division_id = pd.id
-        INNER JOIN repository_kingdom k
-            ON pd.kingdom_id = k.id
-
-        WHERE s.id = $1
-        "#,
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?;
-
-    let Some(row) = row else {
+    let Ok(pg_species_id) = i64::try_from(id) else {
         return Ok(None);
     };
-
-    let latest_year: Option<i32> = row.try_get("latest_observation_year")?;
-
-    let latest_observation_year = latest_year
-        .map(|year| {
-            u32::try_from(year)
-                .map_err(|_| sqlx::Error::Protocol(format!("Invalid observation year: {year}")))
-        })
-        .transpose()?;
-
-    let taxonomy = Taxonomy {
-        kingdom: row.try_get("kingdom_name")?,
-        kingdom_id: to_u64(row.try_get("kingdom_id")?, "kingdom.id")?,
-
-        phylum_division: row.try_get("phylum_division_name")?,
-        phylum_division_id: to_u64(row.try_get("phylum_division_id")?, "phylum_division.id")?,
-
-        class: row.try_get("class_name")?,
-        class_id: to_u64(row.try_get("class_id")?, "class.id")?,
-
-        order: row.try_get("order_name")?,
-        order_id: to_u64(row.try_get("order_id")?, "order.id")?,
-
-        family: row.try_get("family_name")?,
-        family_id: to_u64(row.try_get("family_id")?, "family.id")?,
-
-        genus: row.try_get("genus_name")?,
-        genus_id: to_u64(row.try_get("genus_id")?, "genus.id")?,
-    };
-
-    let species = Species {
-        id: to_u64(row.try_get("id")?, "species.id")?,
-        scientific_name: row.try_get("scientific_name")?,
-        common_name: row.try_get("common_name")?,
-        description: row.try_get("description")?,
-        species_type: row.try_get("species_type")?,
-        iucn: row.try_get("iucn")?,
-        cites: row.try_get("cites")?,
-        p106: row.try_get("p106")?,
-        is_verified: row.try_get("is_verified")?,
-        image_url: row.try_get("image_url")?,
-        taxonomy,
-        habitats: HashSet::new(),
-        characteristics: HashSet::new(),
-        observation_count: to_u32(row.try_get("observation_count")?, "observation_count")?,
-        recorded_individuals_total: to_u32(
-            row.try_get("recorded_individuals_total")?,
-            "recorded_individuals_total",
-        )?,
-        latest_observation_year,
-        created_at: row.try_get("created_at")?,
-        updated_at: row.try_get("updated_at")?,
-    };
-
-    Ok(Some(species))
+    let sql = format!("{SELECT_SPECIES_SQL} WHERE s.id = $1");
+    let row = sqlx::query(&sql)
+        .bind(pg_species_id)
+        .fetch_optional(pool)
+        .await?;
+    row.as_ref().map(row_to_species).transpose()
 }
 
 /// Fetch observations for a species.
@@ -391,53 +248,33 @@ pub async fn fetch_observations_for_species(
     pool: &Pool<Postgres>,
     species_id: u64,
 ) -> Result<Vec<Observation>, sqlx::Error> {
-    let species_id = i64::try_from(species_id)
-        .map_err(|_| sqlx::Error::Protocol(format!("Invalid species_id: {species_id}")))?;
-
+    let Ok(pg_species_id) = i64::try_from(species_id) else {
+        return Ok(Vec::new());
+    };
     let rows = sqlx::query(
         r#"
         SELECT
             o.id,
             o.species_id,
-            ST_Y(o.point)::double precision AS latitude,
-            ST_X(o.point)::double precision AS longitude,
-            o.date::text AS observation_date,
+            ST_Y(o.point::geometry)::double precision AS latitude,
+            ST_X(o.point::geometry)::double precision AS longitude,
+            to_char(o.date, 'YYYY-MM-DD') AS date,
             o.count,
             o.is_verified,
             o.source_method,
-            k.id AS kabupaten_id,
+            o.kabupaten_id,
             k.name AS kabupaten_name,
-            p.name AS province_name
+            pr.name AS province_name
         FROM borneo_gis_observation o
-        INNER JOIN borneo_gis_kabupaten k
-            ON o.kabupaten_id = k.id
-        INNER JOIN borneo_gis_provinsi p
-            ON k.provinsi_id = p.id
+        LEFT JOIN borneo_gis_kabupaten k ON k.id = o.kabupaten_id
+        LEFT JOIN borneo_gis_provinsi pr ON pr.id = k.provinsi_id
         WHERE o.species_id = $1
         ORDER BY o.date DESC, o.id DESC
         "#,
     )
-    .bind(species_id)
+    .bind(pg_species_id)
     .fetch_all(pool)
     .await?;
 
-    let mut observations = Vec::with_capacity(rows.len());
-
-    for row in rows {
-        observations.push(Observation {
-            id: to_u64(row.try_get("id")?, "observation.id")?,
-            species_id: to_u64(row.try_get("species_id")?, "observation.species_id")?,
-            latitude: row.try_get("latitude")?,
-            longitude: row.try_get("longitude")?,
-            date: row.try_get("observation_date")?,
-            count: row.try_get("count")?,
-            is_verified: row.try_get("is_verified")?,
-            source_method: row.try_get("source_method")?,
-            kabupaten_id: to_u64(row.try_get("kabupaten_id")?, "observation.kabupaten_id")?,
-            kabupaten_name: row.try_get("kabupaten_name")?,
-            province_name: row.try_get("province_name")?,
-        });
-    }
-
-    Ok(observations)
+    rows.iter().map(row_to_observation).collect()
 }
