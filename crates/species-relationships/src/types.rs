@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 /// Identifier of a species in the network.
 pub type SpeciesId = u64;
 
-/// Evidence basis for a relationship.
+/// Similarity basis for a taxonomic relation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum AttributeKind {
+pub enum SimilarityBasis {
     /// Shared taxonomy.
     Taxonomy,
     /// Shared habitat.
@@ -17,7 +17,11 @@ pub enum AttributeKind {
     Characteristic,
 }
 
-/// Weighted contribution of each evidence basis.
+/// Weighted contribution of each similarity basis.
+///
+/// These weights are a **similarity heuristic**, not an interaction
+/// probability: they combine taxonomic, habitat, and characteristic
+/// similarity into one ranking score.
 #[derive(Debug, Clone, Serialize)]
 pub struct ScoreWeights {
     /// Taxonomy weight.
@@ -49,14 +53,14 @@ pub struct RelationshipQuery {
     /// Maximum number of related species to return.
     pub limit: usize,
     /// Optional constraint on the evidence basis.
-    pub required_basis: Option<AttributeKind>,
+    pub required_basis: Option<SimilarityBasis>,
 }
 
-/// Evidence collected for one relationship dimension.
+/// Evidence collected for one similarity dimension.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AttributeEvidence {
-    /// Evidence basis.
-    pub attribute: AttributeKind,
+    /// Similarity basis.
+    pub attribute: SimilarityBasis,
     /// Similarity for this dimension, when computed.
     pub similarity: Option<f64>,
     /// Shared values for this dimension.
@@ -65,7 +69,7 @@ pub struct AttributeEvidence {
 
 /// Relationship score for a pair of species.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RelationshipScore {
+pub struct TaxonomicScore {
     /// Combined score.
     pub total: f64,
     /// Coverage of the evidence available.
@@ -81,7 +85,7 @@ pub struct RelatedSpecies {
     pub species: Species,
 
     /// Relationship score.
-    pub score: RelationshipScore,
+    pub score: TaxonomicScore,
 
     /// Human-readable explanations.
     pub explanations: Vec<String>,
@@ -114,7 +118,7 @@ pub struct NetworkEdge {
     pub target: SpeciesId,
 
     /// Relationship score of the edge.
-    pub score: RelationshipScore,
+    pub score: TaxonomicScore,
 
     /// Human-readable explanations.
     pub explanations: Vec<String>,
@@ -379,7 +383,7 @@ pub struct RelationshipEdge {
     pub target: SpeciesId,
     /// Taxonomic similarity; present only for taxonomic edges.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub taxonomic_score: Option<RelationshipScore>,
+    pub taxonomic_score: Option<TaxonomicScore>,
     /// Assertion identifier; present only for interaction edges.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assertion_id: Option<u64>,
@@ -401,3 +405,11 @@ pub struct RelationshipEdge {
 }
 
 pub use crate::error::ExplorerError;
+
+/// Deprecated alias for [`SimilarityBasis`]; use the new name.
+#[deprecated(note = "renamed to SimilarityBasis")]
+pub type AttributeKind = SimilarityBasis;
+
+/// Deprecated alias for [`TaxonomicScore`]; use the new name.
+#[deprecated(note = "renamed to TaxonomicScore")]
+pub type RelationshipScore = TaxonomicScore;

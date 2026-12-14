@@ -551,6 +551,10 @@ Reuse the existing evidence pipeline, but rename it as similarity:
 - `calculate_relationship` → `calculate_similarity` (keep a deprecated alias for compatibility);
 - weights remain configurable and documented as a **similarity heuristic**, not interaction probability.
 
+**Status (Phase 3): done.** The three renames above landed with deprecated
+aliases; formulas and thresholds are unchanged. Improvements 1–4 remain
+separate changes.
+
 Recommended improvements, in order:
 
 1. Replace Jaccard with Sørensen–Dice for habitat presence/absence.
@@ -643,7 +647,13 @@ sequenceDiagram
 ### W2 — Taxonomic mode
 
 - Preserve current behavior behind `mode = Taxonomic`.
-- Rename types/functions to similarity terminology.
+- Rename types/functions to similarity terminology (Phase 3):
+  `SimilarityBasis`, `TaxonomicScore`, `calculate_similarity`,
+  `explain_similarity`. Deprecated aliases stay for compatibility:
+  `AttributeKind`, `RelationshipScore`, `calculate_relationship`.
+- Weights are documented as a **similarity heuristic**, not an interaction
+  probability. JSON keys (`score`, `related`, `network`, `weights`) and
+  `scoring_version = "relationship-v1"` are unchanged (D27).
 - Keep the kingdom gate only for taxonomic similarity.
 - Keep taxonomic edges undirected and non-revisionable.
 
@@ -1259,7 +1269,8 @@ Django tests are specified in W6.8.
    committed as demo data.
 4. **Phase 3 — Rust taxonomic cleanup:** rename scoring to similarity; keep
    current weights as a documented heuristic; remove interaction claims from
-   taxonomic explanations.
+   taxonomic explanations. **Status: done** — behavior-preserving rename plus
+   deprecated aliases; crate README/AGENTS updated.
 5. **Phase 4 — Rust interaction inference v1:** type-specific rules; ordinal
    confidence; feature flag for inferred edges.
 6. **Phase 5 — Django InteractionType vocabulary:** model, admin,

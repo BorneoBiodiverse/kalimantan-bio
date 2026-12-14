@@ -1,9 +1,9 @@
-//! Evidence extraction for species relationships.
+//! Evidence extraction for taxonomic similarity.
 //!
 //! Provides pure functions to:
 //! - Extract taxonomy similarity evidence across taxonomic ranks.
 //! - Extract set similarity evidence for habitats and characteristics.
-//! - Assemble complete evidence vectors for pairs of species.
+//! - Assemble complete similarity evidence vectors for pairs of species.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -13,7 +13,7 @@ use kalimantanbio_shared::{
     taxonomy::calculate_taxonomy_similarity,
 };
 
-use crate::types::{AttributeEvidence, AttributeKind};
+use crate::types::{AttributeEvidence, SimilarityBasis};
 
 /// Mengekstrak bukti kesamaan taksonomi dari dua taksonomi yang dinormalisasi.
 ///
@@ -49,7 +49,7 @@ pub(crate) fn taxonomy_evidence(a: &Taxonomy, b: &Taxonomy) -> AttributeEvidence
     };
 
     AttributeEvidence {
-        attribute: AttributeKind::Taxonomy,
+        attribute: SimilarityBasis::Taxonomy,
         similarity,
         shared_values,
     }
@@ -62,7 +62,7 @@ pub(crate) fn taxonomy_evidence(a: &Taxonomy, b: &Taxonomy) -> AttributeEvidence
 /// Jaccard similarity dan `shared_values` memuat irisan yang terurut secara
 /// leksikografis agar hasil deterministik.
 pub(crate) fn set_evidence(
-    kind: AttributeKind,
+    kind: SimilarityBasis,
     a: &HashSet<String>,
     b: &HashSet<String>,
 ) -> AttributeEvidence {
@@ -94,9 +94,9 @@ pub(crate) fn set_evidence(
 pub(crate) fn collect_evidence(a: &Species, b: &Species) -> Vec<AttributeEvidence> {
     vec![
         taxonomy_evidence(&a.taxonomy, &b.taxonomy),
-        set_evidence(AttributeKind::Habitat, &a.habitats, &b.habitats),
+        set_evidence(SimilarityBasis::Habitat, &a.habitats, &b.habitats),
         set_evidence(
-            AttributeKind::Characteristic,
+            SimilarityBasis::Characteristic,
             &a.characteristics,
             &b.characteristics,
         ),
@@ -108,7 +108,7 @@ mod tests {
     use super::*;
     use crate::test_fixtures::{set, taxonomy};
 
-    fn evidence_of(evidence: &[AttributeEvidence], kind: AttributeKind) -> &AttributeEvidence {
+    fn evidence_of(evidence: &[AttributeEvidence], kind: SimilarityBasis) -> &AttributeEvidence {
         evidence
             .iter()
             .find(|item| item.attribute == kind)
@@ -122,7 +122,7 @@ mod tests {
 
         let evidence = taxonomy_evidence(&a, &b);
 
-        assert_eq!(evidence.attribute, AttributeKind::Taxonomy);
+        assert_eq!(evidence.attribute, SimilarityBasis::Taxonomy);
         assert_eq!(evidence.similarity, Some(1.0));
         assert_eq!(
             evidence.shared_values,
@@ -208,9 +208,9 @@ mod tests {
         let a = set(&["wetland", "lowland"]);
         let b = set(&["wetland", "montane"]);
 
-        let evidence = set_evidence(AttributeKind::Habitat, &a, &b);
+        let evidence = set_evidence(SimilarityBasis::Habitat, &a, &b);
 
-        assert_eq!(evidence.attribute, AttributeKind::Habitat);
+        assert_eq!(evidence.attribute, SimilarityBasis::Habitat);
         assert!((evidence.similarity.unwrap() - (1.0 / 3.0)).abs() < 1e-9);
         assert_eq!(evidence.shared_values, vec!["wetland".to_string()]);
     }
@@ -220,7 +220,7 @@ mod tests {
         let a = set(&["wetland"]);
         let b = set(&["montane"]);
 
-        let evidence = set_evidence(AttributeKind::Habitat, &a, &b);
+        let evidence = set_evidence(SimilarityBasis::Habitat, &a, &b);
 
         assert_eq!(evidence.similarity, Some(0.0));
         assert!(evidence.shared_values.is_empty());
@@ -231,9 +231,9 @@ mod tests {
         let populated = set(&["wetland"]);
         let empty = HashSet::new();
 
-        let left_empty = set_evidence(AttributeKind::Habitat, &empty, &populated);
-        let right_empty = set_evidence(AttributeKind::Habitat, &populated, &empty);
-        let both_empty = set_evidence(AttributeKind::Habitat, &empty, &empty);
+        let left_empty = set_evidence(SimilarityBasis::Habitat, &empty, &populated);
+        let right_empty = set_evidence(SimilarityBasis::Habitat, &populated, &empty);
+        let both_empty = set_evidence(SimilarityBasis::Habitat, &empty, &empty);
 
         assert_eq!(left_empty.similarity, None);
         assert_eq!(right_empty.similarity, None);
@@ -248,7 +248,7 @@ mod tests {
         let a = set(&["wetland", "forest", "alpine"]);
         let b = set(&["forest", "alpine", "wetland"]);
 
-        let evidence = set_evidence(AttributeKind::Habitat, &a, &b);
+        let evidence = set_evidence(SimilarityBasis::Habitat, &a, &b);
 
         assert_eq!(
             evidence.shared_values,
@@ -268,10 +268,10 @@ mod tests {
         let evidence = collect_evidence(&a, &b);
 
         assert_eq!(evidence.len(), 3);
-        assert_eq!(evidence[0].attribute, AttributeKind::Taxonomy);
-        assert_eq!(evidence[1].attribute, AttributeKind::Habitat);
-        assert_eq!(evidence[2].attribute, AttributeKind::Characteristic);
-        assert!(evidence_of(&evidence, AttributeKind::Taxonomy)
+        assert_eq!(evidence[0].attribute, SimilarityBasis::Taxonomy);
+        assert_eq!(evidence[1].attribute, SimilarityBasis::Habitat);
+        assert_eq!(evidence[2].attribute, SimilarityBasis::Characteristic);
+        assert!(evidence_of(&evidence, SimilarityBasis::Taxonomy)
             .similarity
             .is_some());
     }

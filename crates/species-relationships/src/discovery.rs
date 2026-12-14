@@ -2,7 +2,8 @@
 //!
 //! Provides pure functions to:
 //! - Filter candidate species from the dataset (`candidate_species`).
-//! - Generate deterministic templated explanations for relationship evidence (`explain_relationship`).
+//! - Generate deterministic templated explanations for similarity evidence
+//!   (`explain_similarity`).
 //! - Score and explain all candidate peers against the center species (`score_candidates`).
 //! - Filter, sort, and truncate related species recommendations (`rank_related`).
 
@@ -11,8 +12,8 @@ use kalimantanbio_shared::core::Species;
 use crate::evidence::collect_evidence;
 use crate::scoring::score_evidence;
 use crate::types::{
-    AttributeEvidence, AttributeKind, RelatedSpecies, RelationshipQuery, RelationshipScore,
-    ScoreWeights, SpeciesId,
+    AttributeEvidence, RelatedSpecies, RelationshipQuery, ScoreWeights, SimilarityBasis, SpeciesId,
+    TaxonomicScore,
 };
 
 /// Floating-point comparison tolerance for score thresholds and equality.
@@ -32,10 +33,7 @@ pub(crate) fn candidate_species(all: &[Species], center_id: SpeciesId) -> Vec<&S
 ///
 /// Penjelasan dihasilkan deterministik dalam urutan kanonik:
 /// taksonomi, habitat, lalu karakteristik.
-pub(crate) fn explain_relationship(
-    score: &RelationshipScore,
-    weights: &ScoreWeights,
-) -> Vec<String> {
+pub(crate) fn explain_similarity(score: &TaxonomicScore, weights: &ScoreWeights) -> Vec<String> {
     score
         .evidence
         .iter()
@@ -46,7 +44,7 @@ pub(crate) fn explain_relationship(
 /// Memformat string penjelasan untuk satu dimensi bukti.
 fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWeights) -> String {
     match evidence.attribute {
-        AttributeKind::Taxonomy => {
+        SimilarityBasis::Taxonomy => {
             let weight = weights.taxonomy;
             match evidence.similarity {
                 Some(sim) if sim > FLOAT_TOLERANCE => {
@@ -72,8 +70,8 @@ fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWei
                 }
             }
         }
-        AttributeKind::Habitat => format_set_explanation("habitat", evidence, weights.habitat),
-        AttributeKind::Characteristic => {
+        SimilarityBasis::Habitat => format_set_explanation("habitat", evidence, weights.habitat),
+        SimilarityBasis::Characteristic => {
             format_set_explanation("karakteristik", evidence, weights.characteristic)
         }
     }
@@ -107,7 +105,7 @@ fn find_prefix_value<'a>(values: &'a [String], prefix: &str) -> Option<&'a str> 
 pub(crate) fn compute_taxonomic_affinity(evidence: &[AttributeEvidence]) -> Option<String> {
     let tax_ev = evidence
         .iter()
-        .find(|ev| ev.attribute == AttributeKind::Taxonomy)?;
+        .find(|ev| ev.attribute == SimilarityBasis::Taxonomy)?;
 
     let sim = tax_ev.similarity?;
     if sim >= 1.0 - FLOAT_TOLERANCE {
@@ -145,7 +143,7 @@ pub(crate) fn score_candidates(
         .map(|candidate| {
             let evidence = collect_evidence(center, candidate);
             let score = score_evidence(&evidence, weights);
-            let explanations = explain_relationship(&score, weights);
+            let explanations = explain_similarity(&score, weights);
             let taxonomic_affinity = compute_taxonomic_affinity(&evidence);
 
             RelatedSpecies {
@@ -180,7 +178,8 @@ pub(crate) fn rank_related(
         .filter(|item| matches_required_basis(item, query.required_basis))
         .collect();
 
-    let prioritize_taxonomy = matches!(query.required_basis, None | Some(AttributeKind::Taxonomy));
+    let prioritize_taxonomy =
+        matches!(query.required_basis, None | Some(SimilarityBasis::Taxonomy));
 
     sort_related(&filtered, prioritize_taxonomy)
         .into_iter()
@@ -198,7 +197,7 @@ fn meets_score_threshold(item: &RelatedSpecies, min_score: f64) -> bool {
 /// dan lebih besar dari [`FLOAT_TOLERANCE`].
 ///
 /// Tanpa `required_basis`, seluruh kandidat lolos.
-fn matches_required_basis(item: &RelatedSpecies, required_basis: Option<AttributeKind>) -> bool {
+fn matches_required_basis(item: &RelatedSpecies, required_basis: Option<SimilarityBasis>) -> bool {
     match required_basis {
         None => true,
         Some(required) => item
@@ -456,7 +455,7 @@ mod tests {
             species_id: center.id,
             min_score: 0.20,
             limit: 10,
-            required_basis: Some(AttributeKind::Habitat),
+            required_basis: Some(SimilarityBasis::Habitat),
         };
         let ranked_habitat = rank_related(scored.clone(), &query_habitat);
         assert!(ranked_habitat.is_empty());
@@ -466,7 +465,7 @@ mod tests {
             species_id: center.id,
             min_score: 0.20,
             limit: 10,
-            required_basis: Some(AttributeKind::Taxonomy),
+            required_basis: Some(SimilarityBasis::Taxonomy),
         };
         let ranked_tax = rank_related(scored, &query_tax);
         assert_eq!(ranked_tax.len(), 1);
@@ -498,7 +497,7 @@ mod tests {
     fn rank_related_tie_break_by_id_ascending() {
         let item_high_id = RelatedSpecies {
             species: scenario_one()[1].clone(), // id 2
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total: 0.70,
                 coverage: 1.0,
                 evidence: Vec::new(),
@@ -511,7 +510,7 @@ mod tests {
         low_id_species.id = 1;
         let item_low_id = RelatedSpecies {
             species: low_id_species, // id 1
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total: 0.70,
                 coverage: 1.0,
                 evidence: Vec::new(),
@@ -578,7 +577,7 @@ mod tests {
         genus_peer.id = 10;
         let genus_item = RelatedSpecies {
             species: genus_peer,
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total: 0.50, // lower score
                 coverage: 0.50,
                 evidence: Vec::new(),
@@ -592,7 +591,7 @@ mod tests {
 
         let family_item = RelatedSpecies {
             species: family_peer,
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total: 0.85, // higher score due to habitat/char
                 coverage: 1.0,
                 evidence: Vec::new(),
@@ -617,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn rank_related_keeps_same_kingdom_ecological_match_without_order() {
+    fn rank_related_keeps_same_kingdom_match_without_order() {
         let mut center = crate::test_fixtures::species(
             10,
             "Pinus merkusii",
@@ -662,7 +661,7 @@ mod tests {
 
         let ranked = rank_related(scored, &query);
         assert_eq!(ranked.len(), 2);
-        // Taxonomic peer stays ahead in Tier 2, ecological peer surfaces in Tier 4
+        // Taxonomic peer stays ahead in Tier 2, same-kingdom peer surfaces in Tier 4
         assert_eq!(ranked[0].species.id, 12);
         assert_eq!(ranked[0].taxonomic_affinity.as_deref(), Some("family"));
         assert_eq!(ranked[1].species.id, 11);
@@ -675,11 +674,11 @@ mod tests {
         genus_peer.id = 10;
         let genus_item = RelatedSpecies {
             species: genus_peer,
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total: 0.55,
                 coverage: 1.0,
                 evidence: vec![AttributeEvidence {
-                    attribute: AttributeKind::Habitat,
+                    attribute: SimilarityBasis::Habitat,
                     similarity: Some(0.1),
                     shared_values: vec!["wetland".to_string()],
                 }],
@@ -690,13 +689,13 @@ mod tests {
 
         let mut other_peer = scenario_one()[2].clone();
         other_peer.id = 20;
-        let ecological_item = RelatedSpecies {
+        let same_kingdom_item = RelatedSpecies {
             species: other_peer,
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total: 0.80,
                 coverage: 1.0,
                 evidence: vec![AttributeEvidence {
-                    attribute: AttributeKind::Habitat,
+                    attribute: SimilarityBasis::Habitat,
                     similarity: Some(1.0),
                     shared_values: vec!["wetland".to_string(), "rainforest".to_string()],
                 }],
@@ -709,10 +708,10 @@ mod tests {
             species_id: 1,
             min_score: 0.0,
             limit: 10,
-            required_basis: Some(AttributeKind::Habitat),
+            required_basis: Some(SimilarityBasis::Habitat),
         };
 
-        let ranked = rank_related(vec![genus_item, ecological_item], &query);
+        let ranked = rank_related(vec![genus_item, same_kingdom_item], &query);
         assert_eq!(ranked.len(), 2);
         assert_eq!(
             ranked[0].species.id, 20,
@@ -728,7 +727,7 @@ mod tests {
             species.id = id;
             RelatedSpecies {
                 species,
-                score: RelationshipScore {
+                score: TaxonomicScore {
                     total,
                     coverage: 1.0,
                     evidence: Vec::new(),

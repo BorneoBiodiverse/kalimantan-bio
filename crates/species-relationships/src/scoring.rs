@@ -1,8 +1,12 @@
-//! Relationship scoring and pair similarity calculation.
+//! Taxonomic similarity scoring and pair similarity calculation.
 //!
 //! Provides pure functions to:
-//! - Score attribute evidence vectors against validated weights.
-//! - Calculate relationship scores between pairs of species.
+//! - Score similarity evidence vectors against validated weights.
+//! - Calculate taxonomic similarity scores between pairs of species.
+//!
+//! Weights are a documented **similarity heuristic**, not an interaction
+//! probability. Observed interactions are modelled separately in
+//! [`crate::interaction`].
 
 use std::collections::HashSet;
 
@@ -12,13 +16,13 @@ use kalimantanbio_shared::{
 };
 
 use crate::evidence::{set_evidence, taxonomy_evidence};
-use crate::types::{AttributeEvidence, AttributeKind, RelationshipScore, ScoreWeights};
+use crate::types::{AttributeEvidence, ScoreWeights, SimilarityBasis, TaxonomicScore};
 
 /// Menggabungkan bukti menjadi skor total dan coverage.
 ///
 /// Prasyarat: `weights` sudah divalidasi (finite, non-negatif, jumlah `1.0`).
 /// Dimensi tanpa bukti atau dengan `similarity` `None` tidak menambah skor
-/// maupun coverage. Bila terjadi duplikat [`AttributeKind`], kemunculan
+/// maupun coverage. Bila terjadi duplikat [`SimilarityBasis`], kemunculan
 /// pertama yang dipakai.
 ///
 /// Bobot dibaca langsung dari field [`ScoreWeights`] dan seluruh perhitungan
@@ -26,7 +30,7 @@ use crate::types::{AttributeEvidence, AttributeKind, RelationshipScore, ScoreWei
 pub(crate) fn score_evidence(
     evidence: &[AttributeEvidence],
     weights: &ScoreWeights,
-) -> RelationshipScore {
+) -> TaxonomicScore {
     let contributions: Vec<(f64, f64)> = evidence
         .iter()
         .enumerate()
@@ -37,9 +41,9 @@ pub(crate) fn score_evidence(
         })
         .filter_map(|(_, item)| {
             let weight = match item.attribute {
-                AttributeKind::Taxonomy => weights.taxonomy,
-                AttributeKind::Habitat => weights.habitat,
-                AttributeKind::Characteristic => weights.characteristic,
+                SimilarityBasis::Taxonomy => weights.taxonomy,
+                SimilarityBasis::Habitat => weights.habitat,
+                SimilarityBasis::Characteristic => weights.characteristic,
             };
             item.similarity.map(|similarity| (similarity, weight))
         })
@@ -47,14 +51,14 @@ pub(crate) fn score_evidence(
 
     let coverage: f64 = contributions.iter().map(|(_, weight)| weight).sum();
 
-    RelationshipScore {
+    TaxonomicScore {
         total: combine_weighted_scores(&contributions),
         coverage,
         evidence: evidence.to_vec(),
     }
 }
 
-/// Calculate the relationship score between two species.
+/// Calculate the taxonomic similarity score between two species.
 ///
 /// Combines taxonomy, habitat, and characteristic evidence into a single score
 /// using validated weights (`S = w_t·T + w_h·H + w_c·C`). Dimensions whose
@@ -78,9 +82,9 @@ pub(crate) fn score_evidence(
 ///
 /// # Returns
 ///
-/// The relationship score with exactly one evidence entry per dimension in the
-/// order taxonomy, habitat, characteristic. `total` and `coverage` lie in
-/// `0.0..=1.0` and are stored without rounding.
+/// The taxonomic similarity score with exactly one evidence entry per
+/// dimension in the order taxonomy, habitat, characteristic. `total` and
+/// `coverage` lie in `0.0..=1.0` and are stored without rounding.
 ///
 /// # Errors
 ///
@@ -95,7 +99,7 @@ pub(crate) fn score_evidence(
 /// use std::collections::HashSet;
 ///
 /// use kalimantanbio_shared::core::Species;
-/// use species_relationships::calculate_relationship;
+/// use species_relationships::calculate_similarity;
 /// use species_relationships::types::ScoreWeights;
 ///
 /// # fn species(id: u64, genus: &str, habitat: &str) -> Species {
@@ -141,31 +145,55 @@ pub(crate) fn score_evidence(
 ///
 /// let weights = ScoreWeights::default();
 ///
-/// let score = calculate_relationship(&a, &b, &habitats_a, &habitats_b, &weights)?;
+/// let score = calculate_similarity(&a, &b, &habitats_a, &habitats_b, &weights)?;
 /// assert!((score.total - 1.0).abs() < 1e-9);
 /// # Ok::<(), kalimantanbio_shared::error::ValidationError>(())
 /// ```
-pub fn calculate_relationship(
+pub fn calculate_similarity(
     a: &Species,
     b: &Species,
     habitats_a: &HashSet<String>,
     habitats_b: &HashSet<String>,
     weights: &ScoreWeights,
-) -> Result<RelationshipScore, ValidationError> {
+) -> Result<TaxonomicScore, ValidationError> {
     let weights_slice = [weights.taxonomy, weights.habitat, weights.characteristic];
     validate_weights_sum_to_one(&weights_slice, 1e-9)?;
 
     let evidence = vec![
         taxonomy_evidence(&a.taxonomy, &b.taxonomy),
-        set_evidence(AttributeKind::Habitat, habitats_a, habitats_b),
+        set_evidence(SimilarityBasis::Habitat, habitats_a, habitats_b),
         set_evidence(
-            AttributeKind::Characteristic,
+            SimilarityBasis::Characteristic,
             &a.characteristics,
             &b.characteristics,
         ),
     ];
 
     Ok(score_evidence(&evidence, weights))
+}
+
+/// Deprecated alias for [`calculate_similarity`]; use the new name.
+///
+/// # Arguments
+///
+/// Same as [`calculate_similarity`].
+///
+/// # Returns
+///
+/// Same as [`calculate_similarity`].
+///
+/// # Errors
+///
+/// Same as [`calculate_similarity`].
+#[deprecated(note = "renamed to calculate_similarity")]
+pub fn calculate_relationship(
+    a: &Species,
+    b: &Species,
+    habitats_a: &HashSet<String>,
+    habitats_b: &HashSet<String>,
+    weights: &ScoreWeights,
+) -> Result<TaxonomicScore, ValidationError> {
+    calculate_similarity(a, b, habitats_a, habitats_b, weights)
 }
 
 #[cfg(test)]
@@ -186,17 +214,17 @@ mod tests {
 
         let evidence_ab = vec![
             AttributeEvidence {
-                attribute: AttributeKind::Taxonomy,
+                attribute: SimilarityBasis::Taxonomy,
                 similarity: Some(1.0),
                 shared_values: vec!["genus:genus-a".to_string()],
             },
             AttributeEvidence {
-                attribute: AttributeKind::Habitat,
+                attribute: SimilarityBasis::Habitat,
                 similarity: Some(0.5),
                 shared_values: vec!["wetland".to_string()],
             },
             AttributeEvidence {
-                attribute: AttributeKind::Characteristic,
+                attribute: SimilarityBasis::Characteristic,
                 similarity: Some(1.0),
                 shared_values: vec!["woody".to_string(), "evergreen".to_string()],
             },
@@ -207,17 +235,17 @@ mod tests {
 
         let evidence_ac = vec![
             AttributeEvidence {
-                attribute: AttributeKind::Taxonomy,
+                attribute: SimilarityBasis::Taxonomy,
                 similarity: Some(0.6),
                 shared_values: vec!["family:family-a".to_string()],
             },
             AttributeEvidence {
-                attribute: AttributeKind::Habitat,
+                attribute: SimilarityBasis::Habitat,
                 similarity: Some(0.5),
                 shared_values: vec!["lowland".to_string()],
             },
             AttributeEvidence {
-                attribute: AttributeKind::Characteristic,
+                attribute: SimilarityBasis::Characteristic,
                 similarity: Some(0.5),
                 shared_values: vec!["woody".to_string()],
             },
@@ -233,17 +261,17 @@ mod tests {
 
         let evidence_ae = vec![
             AttributeEvidence {
-                attribute: AttributeKind::Taxonomy,
+                attribute: SimilarityBasis::Taxonomy,
                 similarity: Some(1.0),
                 shared_values: vec!["genus:genus-a".to_string()],
             },
             AttributeEvidence {
-                attribute: AttributeKind::Habitat,
+                attribute: SimilarityBasis::Habitat,
                 similarity: None,
                 shared_values: Vec::new(),
             },
             AttributeEvidence {
-                attribute: AttributeKind::Characteristic,
+                attribute: SimilarityBasis::Characteristic,
                 similarity: None,
                 shared_values: Vec::new(),
             },
@@ -254,17 +282,17 @@ mod tests {
 
         let evidence_af = vec![
             AttributeEvidence {
-                attribute: AttributeKind::Taxonomy,
+                attribute: SimilarityBasis::Taxonomy,
                 similarity: None,
                 shared_values: Vec::new(),
             },
             AttributeEvidence {
-                attribute: AttributeKind::Habitat,
+                attribute: SimilarityBasis::Habitat,
                 similarity: None,
                 shared_values: Vec::new(),
             },
             AttributeEvidence {
-                attribute: AttributeKind::Characteristic,
+                attribute: SimilarityBasis::Characteristic,
                 similarity: None,
                 shared_values: Vec::new(),
             },
@@ -278,7 +306,7 @@ mod tests {
     fn score_evidence_missing_dimension_does_not_add_coverage() {
         let weights = default_weights();
         let evidence = vec![AttributeEvidence {
-            attribute: AttributeKind::Taxonomy,
+            attribute: SimilarityBasis::Taxonomy,
             similarity: Some(1.0),
             shared_values: Vec::new(),
         }];
@@ -297,7 +325,7 @@ mod tests {
             characteristic: 0.4,
         };
         let evidence = vec![AttributeEvidence {
-            attribute: AttributeKind::Taxonomy,
+            attribute: SimilarityBasis::Taxonomy,
             similarity: Some(1.0),
             shared_values: Vec::new(),
         }];
@@ -313,12 +341,12 @@ mod tests {
         let weights = default_weights();
         let evidence = vec![
             AttributeEvidence {
-                attribute: AttributeKind::Taxonomy,
+                attribute: SimilarityBasis::Taxonomy,
                 similarity: Some(1.0),
                 shared_values: Vec::new(),
             },
             AttributeEvidence {
-                attribute: AttributeKind::Taxonomy,
+                attribute: SimilarityBasis::Taxonomy,
                 similarity: Some(0.0),
                 shared_values: Vec::new(),
             },

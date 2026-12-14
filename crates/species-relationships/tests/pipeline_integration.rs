@@ -3,11 +3,11 @@
 mod common;
 
 use common::{default_weights, scenario_one, scenario_two, set};
-use species_relationships::calculate_relationship;
+use species_relationships::calculate_similarity;
 use species_relationships::error::ExplorerError;
 use species_relationships::explore_relationships;
 use species_relationships::types::{
-    AttributeEvidence, AttributeKind, RelationshipQuery, RelationshipScore, ScoreWeights,
+    AttributeEvidence, RelationshipQuery, ScoreWeights, SimilarityBasis, TaxonomicScore,
 };
 
 fn assert_close(actual: f64, expected: f64) {
@@ -17,7 +17,7 @@ fn assert_close(actual: f64, expected: f64) {
     );
 }
 
-fn evidence_of(score: &RelationshipScore, kind: AttributeKind) -> &AttributeEvidence {
+fn evidence_of(score: &TaxonomicScore, kind: SimilarityBasis) -> &AttributeEvidence {
     score
         .evidence
         .iter()
@@ -34,11 +34,11 @@ fn calculates_scenario_one_pair_scores() {
     let d = &species[3];
     let weights = default_weights();
 
-    let score_ab = calculate_relationship(a, b, &a.habitats, &b.habitats, &weights).unwrap();
+    let score_ab = calculate_similarity(a, b, &a.habitats, &b.habitats, &weights).unwrap();
     assert_close(score_ab.total, 0.85);
     assert_close(score_ab.coverage, 1.0);
     assert_eq!(
-        evidence_of(&score_ab, AttributeKind::Taxonomy).shared_values,
+        evidence_of(&score_ab, SimilarityBasis::Taxonomy).shared_values,
         vec![
             "genus:genus-a".to_string(),
             "family:family-a".to_string(),
@@ -46,11 +46,11 @@ fn calculates_scenario_one_pair_scores() {
         ]
     );
 
-    let score_ac = calculate_relationship(a, c, &a.habitats, &c.habitats, &weights).unwrap();
+    let score_ac = calculate_similarity(a, c, &a.habitats, &c.habitats, &weights).unwrap();
     assert_close(score_ac.total, 0.55);
     assert_close(score_ac.coverage, 1.0);
 
-    let score_ad = calculate_relationship(a, d, &a.habitats, &d.habitats, &weights).unwrap();
+    let score_ad = calculate_similarity(a, d, &a.habitats, &d.habitats, &weights).unwrap();
     assert_close(score_ad.total, 0.0);
     assert_close(score_ad.coverage, 1.0);
 }
@@ -63,15 +63,15 @@ fn calculates_scenario_two_pair_scores() {
     let f = &species[2];
     let weights = default_weights();
 
-    let score_ae = calculate_relationship(a, e, &a.habitats, &e.habitats, &weights).unwrap();
+    let score_ae = calculate_similarity(a, e, &a.habitats, &e.habitats, &weights).unwrap();
     assert_close(score_ae.total, 0.50);
     assert_close(score_ae.coverage, 0.50);
     assert_eq!(
-        evidence_of(&score_ae, AttributeKind::Habitat).similarity,
+        evidence_of(&score_ae, SimilarityBasis::Habitat).similarity,
         None
     );
 
-    let score_af = calculate_relationship(a, f, &a.habitats, &f.habitats, &weights).unwrap();
+    let score_af = calculate_similarity(a, f, &a.habitats, &f.habitats, &weights).unwrap();
     assert_close(score_af.total, 0.0);
     assert_close(score_af.coverage, 0.0);
 }
@@ -84,7 +84,7 @@ fn rejects_invalid_weights() {
         habitat: 0.5,
         characteristic: 0.5,
     };
-    let result = calculate_relationship(
+    let result = calculate_similarity(
         &species[0],
         &species[1],
         &species[0].habitats,
@@ -102,8 +102,8 @@ fn explicit_habitats_override_species_fields() {
     let weights = default_weights();
 
     let disjoint = set(&["montane"]);
-    let shared = calculate_relationship(a, b, &a.habitats, &b.habitats, &weights).unwrap();
-    let overridden = calculate_relationship(a, b, &a.habitats, &disjoint, &weights).unwrap();
+    let shared = calculate_similarity(a, b, &a.habitats, &b.habitats, &weights).unwrap();
+    let overridden = calculate_similarity(a, b, &a.habitats, &disjoint, &weights).unwrap();
 
     assert_close(overridden.total, 0.7);
     assert!(overridden.total < shared.total);
@@ -114,7 +114,7 @@ fn score_is_symmetric() {
     let species = scenario_one();
     let weights = default_weights();
 
-    let forward = calculate_relationship(
+    let forward = calculate_similarity(
         &species[0],
         &species[2],
         &species[0].habitats,
@@ -122,7 +122,7 @@ fn score_is_symmetric() {
         &weights,
     )
     .unwrap();
-    let backward = calculate_relationship(
+    let backward = calculate_similarity(
         &species[2],
         &species[0],
         &species[2].habitats,
@@ -232,7 +232,7 @@ fn characteristic_evidence_comes_from_species_fields() {
     let species = scenario_one();
     let weights = default_weights();
 
-    let disjoint = calculate_relationship(
+    let disjoint = calculate_similarity(
         &species[0],
         &species[3],
         &species[0].habitats,
@@ -241,12 +241,12 @@ fn characteristic_evidence_comes_from_species_fields() {
     )
     .unwrap();
     assert_eq!(
-        evidence_of(&disjoint, AttributeKind::Characteristic).similarity,
+        evidence_of(&disjoint, SimilarityBasis::Characteristic).similarity,
         Some(0.0)
     );
 
     let scenario = scenario_two();
-    let unavailable = calculate_relationship(
+    let unavailable = calculate_similarity(
         &scenario[0],
         &scenario[1],
         &scenario[0].habitats,
@@ -255,7 +255,7 @@ fn characteristic_evidence_comes_from_species_fields() {
     )
     .unwrap();
     assert_eq!(
-        evidence_of(&unavailable, AttributeKind::Characteristic).similarity,
+        evidence_of(&unavailable, SimilarityBasis::Characteristic).similarity,
         None
     );
 }

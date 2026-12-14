@@ -7,7 +7,9 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use species_relationships::types::{AttributeKind, ExplorerError, RelationshipQuery, ScoreWeights};
+use species_relationships::types::{
+    ExplorerError, RelationshipQuery, ScoreWeights, SimilarityBasis,
+};
 
 use super::error;
 use crate::AppState;
@@ -63,13 +65,13 @@ fn map_error(err: ExplorerError) -> (StatusCode, Json<Value>) {
     }
 }
 
-/// Parse the optional `required_basis` parameter into [`AttributeKind`].
-fn parse_basis(raw: Option<&str>) -> Result<Option<AttributeKind>, (StatusCode, Json<Value>)> {
+/// Parse the optional `required_basis` parameter into [`SimilarityBasis`].
+fn parse_basis(raw: Option<&str>) -> Result<Option<SimilarityBasis>, (StatusCode, Json<Value>)> {
     match raw {
         None => Ok(None),
-        Some("taxonomy") => Ok(Some(AttributeKind::Taxonomy)),
-        Some("habitat") => Ok(Some(AttributeKind::Habitat)),
-        Some("characteristic") => Ok(Some(AttributeKind::Characteristic)),
+        Some("taxonomy") => Ok(Some(SimilarityBasis::Taxonomy)),
+        Some("habitat") => Ok(Some(SimilarityBasis::Habitat)),
+        Some("characteristic") => Ok(Some(SimilarityBasis::Characteristic)),
         Some(other) => Err(error(
             StatusCode::BAD_REQUEST,
             "invalid_basis",
