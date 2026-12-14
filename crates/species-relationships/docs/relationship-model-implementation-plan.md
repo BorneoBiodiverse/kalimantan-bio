@@ -982,10 +982,8 @@ assertions/revisions keep a valid reference.
 - Validation mirrors the Axum contract but remains user-facing; the API is
   still authoritative. Do not re-implement type/kingdom plausibility (D22).
 - Remove `field`, `value`, and habitat/characteristic choices.
-- For large species tables, use a searchable picker instead of loading every
-  species into a plain `<select>`. Implemented with an Alpine
-  `searchableSelect` component for object species and interaction type; no new
-  frontend dependency. Required fields carry the existing `*` marker.
+- Use native `<select>` controls for v1; a searchable/autocomplete picker is
+  deferred. Required fields carry the existing `*` marker.
 - Strength value/unit was removed from the form, API, domain, and database.
 - Do not hardcode interaction-type choices in Python or JavaScript; read them
   from `InteractionType` (form) and the API response (display).
