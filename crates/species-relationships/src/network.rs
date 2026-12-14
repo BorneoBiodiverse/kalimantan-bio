@@ -1,8 +1,9 @@
-//! Network graph data assembly for species relationships.
+//! Network graph data assembly for taxonomic relations.
 //!
 //! Converts recommended [`RelatedSpecies`] into pure domain graph data
 //! structures ([`SpeciesNetwork`]): center node, unique related nodes,
-//! and connecting edges without UI/layout coupling.
+//! and connecting edges without UI/layout coupling. Interaction edges are
+//! built separately in [`crate::interaction::edges`].
 
 use std::collections::HashSet;
 
@@ -74,7 +75,7 @@ pub(crate) fn assemble_result(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{AttributeEvidence, AttributeKind, RelationshipScore};
+    use crate::types::{AttributeEvidence, SimilarityBasis, TaxonomicScore};
 
     fn species(id: u64, name: &str) -> Species {
         serde_json::from_value(serde_json::json!({
@@ -108,11 +109,11 @@ mod tests {
     fn related(id: u64, total: f64) -> RelatedSpecies {
         RelatedSpecies {
             species: species(id, "Species Rel"),
-            score: RelationshipScore {
+            score: TaxonomicScore {
                 total,
                 coverage: 1.0,
                 evidence: vec![AttributeEvidence {
-                    attribute: AttributeKind::Taxonomy,
+                    attribute: SimilarityBasis::Taxonomy,
                     similarity: Some(total),
                     shared_values: vec!["genus:g".to_string()],
                 }],

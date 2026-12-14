@@ -4,13 +4,13 @@
 //! handlers compose the module `pub fn` interfaces at the application layer.
 //! No module crate depends on another module crate.
 //!
-//! > **Status: partial implementation.** Module 2 (relationships plus the
-//! > public revision queue) and Module 4 are implemented; the remaining
-//! > handlers are `todo!()` stubs.
+//! Persistence for interaction assertions and revisions lives in PostgreSQL;
+//! the species snapshot is loaded once at startup and is immutable.
 
 #![warn(missing_docs)]
 
 mod routes;
+mod store;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -19,100 +19,21 @@ use axum::http::{HeaderValue, Method};
 use axum::Router;
 use kalimantanbio_shared::core::Species;
 use kalimantanbio_shared::db::{create_pool, fetch_all_species};
-use serde::{Deserialize, Serialize};
-use species_relationships::types::RelationshipRevision;
+use store::{PgStore, SharedStore, Store};
 use tower_http::cors::CorsLayer;
 
-/// Append-only revision store, persisted to the revisions log.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct RevisionStore {
-    /// Next monotonic revision id.
-    pub next_id: u64,
-    /// All revisions, oldest first.
-    pub revisions: Vec<RelationshipRevision>,
-}
-
-/// Shared API state: the species snapshot used by route handlers.
-///
-/// `Err(reason)` means the data source is unavailable; handlers answer
-/// `503 service_unavailable` with the reason logged (planning Modul 2 §8).
+/// Shared API state used by every route handler.
 #[derive(Clone)]
 pub struct AppState {
-    /// Snapshot; swapped atomically by approval. The inner `Arc` lets readers
-    /// clone cheaply instead of copying the Vec.
-    #[allow(clippy::type_complexity)]
-    pub species: Arc<tokio::sync::RwLock<Arc<Result<Vec<Species>, String>>>>,
-    /// In-memory mirror of the revisions log.
-    pub revisions: Arc<tokio::sync::RwLock<RevisionStore>>,
+    /// Immutable species snapshot loaded once at startup.
+    ///
+    /// `Err(reason)` means the data source is unavailable; handlers answer
+    /// `503 service_unavailable` with the reason logged (planning Modul 2 §8).
+    pub species: Arc<Result<Vec<Species>, String>>,
+    /// PostgreSQL (production) or in-memory (unit tests) persistence.
+    pub store: SharedStore,
     /// Owner key from `OWNER_API_KEY`; `None` → owner routes answer 503.
     pub owner_key: Option<String>,
-}
-
-/// Current Unix time in seconds (0 before the epoch — dev only).
-pub(crate) fn now_epoch() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-/// Path of the revisions log (`REVISIONS_LOG`, cwd-relative default).
-fn revisions_log_path() -> String {
-    std::env::var("REVISIONS_LOG").unwrap_or_else(|_| "relationship_revisions.json".to_string())
-}
-
-/// Read the revisions log; a missing file yields an empty store.
-fn load_revisions() -> Result<RevisionStore, String> {
-    let path = revisions_log_path();
-    match std::fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str(&raw)
-            .map_err(|e| format!("revisions log unreadable ({path}): {e}")),
-        Err(_) if !std::path::Path::new(&path).exists() => Ok(RevisionStore::default()),
-        Err(e) => Err(format!("revisions log unreadable ({path}): {e}")),
-    }
-}
-
-/// Atomically persist the store: write a temp file, then rename.
-pub(crate) fn persist_revisions(store: &RevisionStore) -> Result<(), String> {
-    let path = revisions_log_path();
-    let tmp = format!("{path}.tmp");
-    let raw = serde_json::to_string_pretty(store)
-        .map_err(|e| format!("cannot serialize revisions: {e}"))?;
-    std::fs::write(&tmp, raw).map_err(|e| format!("cannot write {tmp}: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("cannot rename {tmp} to {path}: {e}"))
-}
-
-/// Load the species snapshot for the API from PostgreSQL.
-///
-/// Requires `DATABASE_URL` and queries the relational database through
-/// [`kalimantanbio_shared::db::create_pool`] and
-/// [`kalimantanbio_shared::db::fetch_all_species`]. Approved revisions from the
-/// `REVISIONS_LOG` file are folded over the base snapshot.
-///
-/// # Returns
-///
-/// `Ok(snapshot)` or `Err(reason)` describing why the database source is unavailable.
-async fn load_species(revisions: &[RelationshipRevision]) -> Result<Vec<Species>, String> {
-    let url = std::env::var("DATABASE_URL")
-        .ok()
-        .map(|raw| raw.trim().to_string())
-        .filter(|raw| !raw.is_empty())
-        .ok_or_else(|| {
-            "DATABASE_URL is not set; PostgreSQL database connection is required".to_string()
-        })?;
-
-    let pool = create_pool(&url)
-        .await
-        .map_err(|e| format!("database unreachable: {e}"))?;
-    let base = fetch_all_species(&pool)
-        .await
-        .map_err(|e| format!("species query failed: {e}"))?;
-
-    // Community corrections are re-applied on every startup so the in-memory
-    // snapshot matches the approved history loaded once by main().
-    Ok(species_relationships::apply_approved_revisions(
-        &base, revisions,
-    ))
 }
 
 /// Build the CORS layer allowed for the Django client origin.
@@ -134,7 +55,7 @@ fn build_cors() -> CorsLayer {
 ///
 /// # Arguments
 ///
-/// * `state` - Shared [`AppState`] holding the species snapshot.
+/// * `state` - Shared [`AppState`] holding the species snapshot and store.
 ///
 /// # Returns
 ///
@@ -144,8 +65,8 @@ fn build_cors() -> CorsLayer {
 ///
 /// ```rust,ignore
 /// let state = AppState {
-///     species: Arc::new(tokio::sync::RwLock::new(Arc::new(Ok(species)))),
-///     revisions: Arc::new(tokio::sync::RwLock::new(RevisionStore::default())),
+///     species: Arc::new(Ok(species)),
+///     store: Arc::new(Store::memory()),
 ///     owner_key: None,
 /// };
 /// let app = build_router(state);
@@ -237,30 +158,54 @@ pub fn build_router(state: AppState) -> Router {
 }
 
 /// Application entry point.
+///
+/// PostgreSQL is mandatory: a missing URL, unreachable database, missing
+/// Django `interaction_types` table, or failed species query aborts startup.
 #[tokio::main]
 pub async fn main() {
-    let store = load_revisions().unwrap_or_else(|reason| {
-        eprintln!("[api-server] refusing to start: {reason}");
+    // Load `.env` from the working directory if present; a missing file is not
+    // an error because deployments set the variables in the environment.
+    dotenvy::dotenv().ok();
+
+    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+        eprintln!("[api-server] refusing to start: DATABASE_URL is required");
         std::process::exit(1);
     });
-    let species = load_species(&store.revisions).await;
-    match &species {
-        Ok(records) => {
-            println!("species snapshot loaded: {} records", records.len());
-        }
-        Err(reason) => {
-            eprintln!("[api-server] data source unavailable: {reason}");
-            eprintln!(
-                "[api-server] species routes will answer 503 until the database recovers"
-            );
-        }
+    let pool = create_pool(&database_url).await.unwrap_or_else(|error| {
+        eprintln!("[api-server] refusing to start: database unreachable: {error}");
+        std::process::exit(1);
+    });
+
+    let pg_store = PgStore::new(pool.clone());
+    if let Err(error) = pg_store.ensure_schema().await {
+        eprintln!("[api-server] refusing to start: {error}");
+        std::process::exit(1);
     }
+    let interaction_type_count = pg_store
+        .interaction_types()
+        .await
+        .map(|types| types.len())
+        .unwrap_or_else(|error| {
+            eprintln!("[api-server] refusing to start: {error}");
+            std::process::exit(1);
+        });
+
+    let species = fetch_all_species(&pool).await.unwrap_or_else(|error| {
+        eprintln!("[api-server] refusing to start: species query failed: {error}");
+        std::process::exit(1);
+    });
+    println!(
+        "[api-server] storage=postgresql species={} interaction_types={}",
+        species.len(),
+        interaction_type_count
+    );
+
     let owner_key = std::env::var("OWNER_API_KEY")
         .ok()
         .filter(|key| !key.is_empty());
     let state = AppState {
-        species: Arc::new(tokio::sync::RwLock::new(Arc::new(species))),
-        revisions: Arc::new(tokio::sync::RwLock::new(store)),
+        species: Arc::new(Ok(species)),
+        store: Arc::new(Store::Postgres(pg_store)),
         owner_key,
     };
 

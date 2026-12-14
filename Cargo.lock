@@ -13,6 +13,7 @@ name = "api-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dotenvy",
  "kalimantanbio-shared",
  "knowledge-citations",
  "serde",
@@ -20,7 +21,9 @@ dependencies = [
  "species-comparison",
  "species-relationships",
  "species-search",
+ "sqlx",
  "taxonomy",
+ "thiserror 1.0.69",
  "tokio",
  "tower",
  "tower-http",

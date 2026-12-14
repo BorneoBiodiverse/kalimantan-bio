@@ -1,15 +1,22 @@
 #![warn(missing_docs)]
 //! Module 2 — Species Relationship Explorer.
 //!
-//! Discovers and explains relationships between species: related-species
-//! discovery, relationship scoring, explanations, and network data generation.
+//! Discovers and explains taxonomic similarity between species: related-species
+//! discovery, similarity scoring, explanations, and network data generation.
+//! Observed interactions are a separate edge model in [`interaction`]; the two
+//! layers are never mixed in one response.
 //!
-//! Public API: `explore_relationships`, `calculate_relationship`, and the
-//! revision functions `validate_revision`, `apply_revision`,
-//! `apply_approved_revisions`. Internal helpers (evidence extraction, scoring,
-//! explanation, network building) stay private within domain-specific modules.
+//! Public API: `explore_relationships`, `calculate_similarity`, the legacy
+//! species-attribute revision functions (`validate_revision`,
+//! `apply_revision`, `apply_approved_revisions`), and the interaction-edge
+//! revision engine in [`interaction`].
+//!
+//! The legacy revision functions and the legacy `RelationshipRevision` shape
+//! stay only until the API adapter flips to the interaction model (plan Phase
+//! 6); new code must use [`interaction`].
 
 pub mod error;
+pub mod interaction;
 pub mod revision;
 pub mod types;
 
@@ -26,13 +33,15 @@ use kalimantanbio_shared::core::Species;
 
 pub use crate::error::ExplorerError;
 pub use crate::revision::{apply_approved_revisions, apply_revision, validate_revision};
+#[allow(deprecated)]
 pub use crate::scoring::calculate_relationship;
+pub use crate::scoring::calculate_similarity;
 pub use crate::types::{
     ExplorerResult, RelationshipQuery, RelationshipRevision, RevisionAction, RevisionField,
     RevisionStatus, ScoreWeights, SpeciesId,
 };
 
-/// Explore all relationships around a center species.
+/// Explore taxonomic similarity around a center species.
 ///
 /// Pipeline (planning §9): validate query and weights → prepare (normalize)
 /// the dataset → find the center → discover candidates → score and explain →

@@ -3,8 +3,6 @@
 //! Handlers read the PostgreSQL-backed species snapshot from [`AppState`]
 //! instead of embedded JSON files.
 
-use std::sync::Arc;
-
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Json;
@@ -47,8 +45,7 @@ pub async fn search_species(
     State(state): State<AppState>,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let snapshot = Arc::clone(&*state.species.read().await);
-    let all_species = snapshot.as_ref().as_ref().map_err(|reason| {
+    let all_species = state.species.as_ref().as_ref().map_err(|reason| {
         eprintln!("[api-server] data source unavailable: {reason}");
         error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -109,8 +106,7 @@ pub async fn recommend_queries(
     State(state): State<AppState>,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let snapshot = Arc::clone(&*state.species.read().await);
-    let all_species = snapshot.as_ref().as_ref().map_err(|reason| {
+    let all_species = state.species.as_ref().as_ref().map_err(|reason| {
         eprintln!("[api-server] data source unavailable: {reason}");
         error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -169,7 +165,8 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use crate::{build_router, AppState, RevisionStore};
+    use crate::store::Store;
+    use crate::{build_router, AppState};
 
     fn sample_species() -> Vec<Species> {
         vec![Species {
@@ -209,8 +206,8 @@ mod tests {
 
     fn state_with(species: Result<Vec<Species>, String>) -> AppState {
         AppState {
-            species: Arc::new(tokio::sync::RwLock::new(Arc::new(species))),
-            revisions: Arc::new(tokio::sync::RwLock::new(RevisionStore::default())),
+            species: Arc::new(species),
+            store: Arc::new(Store::memory()),
             owner_key: None,
         }
     }
@@ -229,7 +226,11 @@ mod tests {
 
     #[tokio::test]
     async fn search_route_returns_matches_from_app_state() {
-        let (status, body) = get_json(state_with(Ok(sample_species())), "/api/v1/search?q=orangutan").await;
+        let (status, body) = get_json(
+            state_with(Ok(sample_species())),
+            "/api/v1/search?q=orangutan",
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["status"], "success");
         assert_eq!(body["data"]["count"], 1);
@@ -248,7 +249,10 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["status"], "success");
-        assert!(!body["data"]["recommendations"].as_array().unwrap().is_empty());
+        assert!(!body["data"]["recommendations"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]

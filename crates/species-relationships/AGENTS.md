@@ -28,7 +28,12 @@ crates/species-relationships/
 │   ├── scoring.rs          # Weighted evidence scoring and pair calculation
 │   ├── discovery.rs        # Candidate filtering, explanations, and ranking
 │   ├── network.rs          # Domain species network data structures
-│   └── revision.rs         # Public revision validation and pure snapshot application
+│   ├── interaction/
+│   │   ├── mod.rs          # Interaction module re-exports
+│   │   ├── edges.rs        # Interaction graph assembly and ranking
+│   │   ├── revision.rs     # Interaction revision engine (add/update/retract)
+│   │   └── validate.rs     # Assertion-graph validation
+│   └── revision.rs         # Legacy species-attribute revisions (removed in Phase 6)
 └── tests/
     ├── common/             # Integration test fixtures and helpers
     └── pipeline_integration.rs # End-to-end integration test suite
@@ -41,10 +46,15 @@ crates/species-relationships/
 | `pub fn` | Signature | Purpose |
 |----------|-----------|---------|
 | `explore_relationships` | `fn explore_relationships(input: &[Species], query: &RelationshipQuery, weights: &ScoreWeights) -> Result<ExplorerResult, ExplorerError>` | Main pipeline: validate → evidence → score → rank → network |
-| `calculate_relationship` | `fn calculate_relationship(a: &Species, b: &Species, habitats_a: &HashSet<String>, habitats_b: &HashSet<String>, weights: &ScoreWeights) -> Result<RelationshipScore, ValidationError>` | Pair-wise score calculation across taxonomy, habitat, characteristics |
-| `validate_revision` | `fn validate_revision(revision: &RelationshipRevision, species: &[Species]) -> Result<(), ExplorerError>` | Validate a proposed evidence revision against the current snapshot |
-| `apply_revision` | `fn apply_revision(input: &[Species], revision: &RelationshipRevision) -> Result<Vec<Species>, ExplorerError>` | Pure, idempotent snapshot update for one revision |
-| `apply_approved_revisions` | `fn apply_approved_revisions(input: &[Species], revisions: &[RelationshipRevision]) -> Vec<Species>` | Deterministic fold of approved revisions (approval + startup) |
+| `calculate_similarity` | `fn calculate_similarity(a: &Species, b: &Species, habitats_a: &HashSet<String>, habitats_b: &HashSet<String>, weights: &ScoreWeights) -> Result<TaxonomicScore, ValidationError>` | Pair-wise taxonomic similarity across taxonomy, habitat, characteristics (`calculate_relationship` is a deprecated alias) |
+| `build_interaction_graph` | `fn build_interaction_graph(snapshot: &InteractionSnapshot, center_id: SpeciesId, query: &InteractionQuery) -> Result<InteractionGraph, ExplorerError>` | Interaction nodes and one edge per non-retracted assertion, ranked by confidence then id |
+| `validate_snapshot` | `fn validate_snapshot(snapshot: &InteractionSnapshot) -> Result<(), ExplorerError>` | Assertion-graph checks: self-loops, unknown refs, direction mismatch, duplicates |
+| `interaction::validate_revision` | `fn validate_revision(snapshot: &InteractionSnapshot, proposal: &RevisionProposal) -> Result<RevisionTarget, ExplorerError>` | Validate and resolve an interaction revision |
+| `interaction::apply_revision` | `fn apply_revision(snapshot: &InteractionSnapshot, target: &RevisionTarget) -> InteractionSnapshot` | Pure, idempotent add/update/retract application |
+| `interaction::apply_approved_revisions` | `fn apply_approved_revisions(snapshot: &InteractionSnapshot, revisions: &[InteractionRevision]) -> InteractionSnapshot` | Deterministic fold of approved interaction revisions |
+| `validate_revision` (legacy) | `fn validate_revision(revision: &RelationshipRevision, species: &[Species]) -> Result<(), ExplorerError>` | Legacy species-attribute revision; removed in Phase 6 |
+| `apply_revision` (legacy) | `fn apply_revision(input: &[Species], revision: &RelationshipRevision) -> Result<Vec<Species>, ExplorerError>` | Legacy species-attribute application; removed in Phase 6 |
+| `apply_approved_revisions` (legacy) | `fn apply_approved_revisions(input: &[Species], revisions: &[RelationshipRevision]) -> Vec<Species>` | Legacy fold; removed in Phase 6 |
 
 ---
 
@@ -91,10 +101,11 @@ use kalimantanbio_shared::{
 
 - **`validation`**: `normalize_species`, `prepare_species`, `validate_query`, `validate_weights`, `find_species`
 - **`evidence`**: `taxonomy_evidence`, `set_evidence`, `collect_evidence`
-- **`scoring`**: `score_evidence`, `calculate_relationship`
-- **`discovery`**: `candidate_species`, `explain_relationship`, `score_candidates`, `rank_related`
+- **`scoring`**: `score_evidence`, `calculate_similarity`
+- **`discovery`**: `candidate_species`, `explain_similarity`, `score_candidates`, `rank_related`
 - **`network`**: `make_node`, `make_edge`, `build_network`, `assemble_result`
-- **`revision`**: `validate_revision`, `apply_revision`, `apply_approved_revisions`
+- **`interaction`**: `build_interaction_graph`, `validate_snapshot`, `validate_revision`, `apply_revision`, `apply_approved_revisions`, `default_confidence`
+- **`revision`** (legacy, Phase 6 removal): `validate_revision`, `apply_revision`, `apply_approved_revisions`
 
 ---
 
@@ -104,10 +115,12 @@ use kalimantanbio_shared::{
 
 | `pub fn` | Consumer | Purpose | Data Sent | Priority |
 |----------|----------|---------|-----------|----------|
-| `explore_relationships` | Axum handler `/api/v1/species/:id/relationships` | Primary relationship API | `ExplorerResult` | **Required** |
-| `validate_revision` | Axum revision handler `POST /api/v1/species/:id/relationships/revisions` | Validate a public revision proposal | `Result<(), ExplorerError>` | **Required** (revision API) |
-| `apply_revision` | Axum revision handler `POST /api/v1/revisions/:id/approve` | Apply an approved revision to the snapshot | `Vec<Species>` | **Required** (revision API) |
-| `apply_approved_revisions` | Axum startup + approval flow | Fold the persisted log over the base snapshot | `Vec<Species>` | **Required** (revision persistence) |
+| `explore_relationships` | Axum handler `/api/v1/species/:id/relationships` | Primary taxonomic similarity API | `ExplorerResult` | **Required** |
+| `build_interaction_graph` | Axum handler `?mode=interaction` (Phase 6) | Interaction graph for one center | `InteractionGraph` | **Required** (interaction mode) |
+| `interaction::validate_revision` | Axum revision handler `POST /api/v1/species/:id/relationships/revisions` (Phase 6) | Validate and resolve an interaction revision | `RevisionTarget` | **Required** (revision API) |
+| `interaction::apply_revision` | Axum approval flow / tests | Apply an approved interaction revision | `InteractionSnapshot` | **Required** (revision API) |
+| `interaction::apply_approved_revisions` | Tests and replay verification | Fold approved interaction revisions | `InteractionSnapshot` | Optional |
+| `validate_revision` (legacy) | Axum revision handler (until Phase 6) | Legacy species-attribute validation | `Result<(), ExplorerError>` | Deprecated |
 | `explore_relationships` | Module 4 | Species IDs for comparison | `species_ids` | Optional |
 | `explore_relationships` | Module 5 | Species IDs for publication lookup | `species_ids` | Optional |
 
