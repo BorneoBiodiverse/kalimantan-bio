@@ -826,6 +826,7 @@ CREATE TABLE IF NOT EXISTS relationship_revisions (
     direction TEXT NOT NULL CHECK (direction IN ('directed', 'undirected')),
     action TEXT NOT NULL CHECK (action IN ('add', 'update', 'retract')),
     evidence JSONB,
+    confidence TEXT,
     reason TEXT NOT NULL,
     citation_url TEXT,
     status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
@@ -915,6 +916,8 @@ Django's `InteractionType` model fields:
 
 **Status: implemented** in `models.py`, with `InteractionTypeAdmin` and the
 `0024_interactiontype.py` migration (schema + seven default rows + reverse).
+`Meta.db_table = "interaction_types"` is part of the cross-repo contract: the
+Rust store reads that exact table name.
 
 No `ro_iri` field. No Django model for assertions or revisions. Django only
 adds the `InteractionType` model/admin/migration and seeds it with a **data
@@ -1083,6 +1086,9 @@ Django tests are specified in W6.8.
 - Unit tests for types, validation, revision, mode separation, edge direction.
 - Integration tests for both API modes and revision approval/rejection.
 - PostgreSQL integration tests for revision/assertion persistence and restart.
+  `postgres_roundtrip_survives_restart` creates a schema-scoped database, runs
+  `ensure_schema` twice, submits/approves/retracts, and re-reads through a new
+  store. It skips when `TEST_DATABASE_URL` is unset.
 - Update `crates/species-relationships/AGENTS.md`,
   `crates/api-server/AGENTS.md`,
   `planning/planning-modul-2-species-relationship-explorer.md` §17/§20,
@@ -1286,7 +1292,10 @@ Django tests are specified in W6.8.
    `db_pool`, idempotent Rust-owned schema (including the
    `(action = 'add') = (assertion_id IS NULL)` check), SQL-backed stores,
    immutable species snapshot, startup preflight/logs, deletion of
-   `src/state.rs`. JSON only for tests/seed.
+   `src/state.rs`. JSON only for tests/seed. **Status: done** — `Store`
+   (`Postgres`/`Memory`), `PgStore::ensure_schema`, `mode` dispatch,
+   interaction revision routes, startup `storage=postgresql` preflight,
+   `state.rs` deleted, and a schema-scoped PostgreSQL integration test.
 8. **Phase 7 — Django clients/views/forms:** `mode` propagation, interaction
    panel, revision form (`ModelChoiceField` over active types), owner queue;
    update existing tests.
@@ -1376,7 +1385,11 @@ python manage.py migrate
 cd ../kalimantan-bio
 DATABASE_URL=postgres://debug:debug@localhost:5432/borneo_biodiversity_portal \
   cargo run -p api-server
-# expect: storage=postgresql, species count, no JSON fallback
+# expect: storage=postgresql, species count, interaction_types count, no JSON fallback
+
+# 2b. Schema-scoped persistence test (creates and drops its own schema).
+TEST_DATABASE_URL=postgres://debug:debug@localhost:5432/borneo_biodiversity_portal \
+  cargo test -p api-server postgres_roundtrip -- --nocapture
 
 # 3. Verify persistence.
 # SELECT * FROM interaction_types;          -- 7 seeded defaults
