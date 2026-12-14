@@ -890,6 +890,9 @@ SQL operations:
 
 ### W6 — Django portal
 
+**Status (Phase 7): done.** Clients, views, forms, templates, graph script,
+tests, and the `en_US`/`id` catalogs are updated.
+
 #### W6.0 Data ownership
 
 PostgreSQL is canonical. Ownership is split by table:
@@ -1298,7 +1301,9 @@ Django tests are specified in W6.8.
    `state.rs` deleted, and a schema-scoped PostgreSQL integration test.
 8. **Phase 7 — Django clients/views/forms:** `mode` propagation, interaction
    panel, revision form (`ModelChoiceField` over active types), owner queue;
-   update existing tests.
+   update existing tests. **Status: done** — mode-aware clients, interaction
+   form/retract form, mode context and filters, interaction edge list, queue
+   pair/type display, and four updated test modules (54 tests).
 9. **Phase 8 — Django graph/UI:** mode-aware graph, directed/two-way edges,
    evidence tooltips, localization, accessibility.
 10. **Phase 9 — Optional calibration:** offline hierarchical/logistic model,
