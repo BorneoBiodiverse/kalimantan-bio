@@ -4,12 +4,17 @@
 //! Discovers and explains relationships between species: related-species
 //! discovery, relationship scoring, explanations, and network data generation.
 //!
-//! Public API: `explore_relationships`, `calculate_relationship`, and the
-//! revision functions `validate_revision`, `apply_revision`,
-//! `apply_approved_revisions`. Internal helpers (evidence extraction, scoring,
-//! explanation, network building) stay private within domain-specific modules.
+//! Public API: `explore_relationships`, `calculate_relationship`, the legacy
+//! species-attribute revision functions (`validate_revision`,
+//! `apply_revision`, `apply_approved_revisions`), and the interaction-edge
+//! revision engine in [`interaction`].
+//!
+//! The legacy revision functions and the legacy `RelationshipRevision` shape
+//! stay only until the API adapter flips to the interaction model (plan Phase
+//! 6); new code must use [`interaction`].
 
 pub mod error;
+pub mod interaction;
 pub mod revision;
 pub mod types;
 
