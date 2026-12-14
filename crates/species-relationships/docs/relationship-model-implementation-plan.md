@@ -1031,6 +1031,12 @@ assertions/revisions keep a valid reference.
 
 #### W6.5 Graph script (`static/js/relationships_graph.js`)
 
+**Status (Phase 8): implemented.** Interaction edges are coloured per type,
+A→B and B→A use opposite `unbundled-bezier` control points, inferred edges
+are dashed, disputed edges dotted, and the type legend is built from the
+rendered edges. The Playwright smoke check remains manual; there is no
+browser-test runner in the repo.
+
 - Make the widget mode-aware (`data-mode` on the graph element).
 - Taxonomic mode: undirected edges, similarity styling, no arrowheads.
 - Interaction mode: directed edges with arrowheads; edge color by interaction
@@ -1044,6 +1050,12 @@ assertions/revisions keep a valid reference.
 - Do not render both modes in one canvas.
 
 #### W6.6 Permissions, settings, and localization
+
+**Status (Phase 8): implemented** for the new UI: the toggle exposes
+`role="tab"`/`aria-selected`/`aria-controls`, the graph is a labelled image,
+interaction edges render as a labelled text list, the retract reason has a
+label, and the `id` catalog translates the toggle, interaction form, evidence
+labels, retract flow, and empty states.
 
 - `permissions.py`: retain `can_review_revisions` / staff-DLH checks.
 - `config/settings/base.py`: reuse `AXUM_RELATIONSHIPS_URL` and
@@ -1305,7 +1317,10 @@ Django tests are specified in W6.8.
    form/retract form, mode context and filters, interaction edge list, queue
    pair/type display, and four updated test modules (54 tests).
 9. **Phase 8 — Django graph/UI:** mode-aware graph, directed/two-way edges,
-   evidence tooltips, localization, accessibility.
+   evidence tooltips, localization, accessibility. **Status: done** —
+   per-type edge colours, curved two-way edges, type legend, ARIA labels,
+   Indonesian translations, and four regression tests. Playwright smoke test
+   remains manual (no browser runner configured).
 10. **Phase 9 — Optional calibration:** offline hierarchical/logistic model,
     versioned coefficients, PR-AUC/Brier/calibration evaluation.
 
