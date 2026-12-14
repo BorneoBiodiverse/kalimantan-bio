@@ -72,9 +72,7 @@ fn format_dimension_explanation(evidence: &AttributeEvidence, weights: &ScoreWei
                 }
             }
         }
-        AttributeKind::Habitat => {
-            format_set_explanation("habitat", evidence, weights.habitat)
-        }
+        AttributeKind::Habitat => format_set_explanation("habitat", evidence, weights.habitat),
         AttributeKind::Characteristic => {
             format_set_explanation("karakteristik", evidence, weights.characteristic)
         }
@@ -131,9 +129,7 @@ pub(crate) fn compute_taxonomic_affinity(evidence: &[AttributeEvidence]) -> Opti
 fn shares_kingdom(center: &Species, candidate: &Species) -> bool {
     let center_k = center.taxonomy.kingdom.trim();
     let candidate_k = candidate.taxonomy.kingdom.trim();
-    center_k.is_empty()
-        || candidate_k.is_empty()
-        || center_k.eq_ignore_ascii_case(candidate_k)
+    center_k.is_empty() || candidate_k.is_empty() || center_k.eq_ignore_ascii_case(candidate_k)
 }
 
 /// Mengomposisikan ekstraksi bukti, perhitungan skor, dan pembentukan penjelasan
@@ -195,8 +191,7 @@ pub(crate) fn rank_related(
 /// Memeriksa aturan 1: skor total di atas nol dan memenuhi ambang minimal,
 /// dengan toleransi [`FLOAT_TOLERANCE`] pada batas bawah.
 fn meets_score_threshold(item: &RelatedSpecies, min_score: f64) -> bool {
-    item.score.total > FLOAT_TOLERANCE
-        && item.score.total >= (min_score - FLOAT_TOLERANCE)
+    item.score.total > FLOAT_TOLERANCE && item.score.total >= (min_score - FLOAT_TOLERANCE)
 }
 
 /// Memeriksa aturan 2: dimensi wajib harus memiliki similarity yang tersedia
