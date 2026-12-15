@@ -167,35 +167,60 @@ pub async fn main() {
     // an error because deployments set the variables in the environment.
     dotenvy::dotenv().ok();
 
-    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        eprintln!("[api-server] refusing to start: DATABASE_URL is required");
-        std::process::exit(1);
-    });
-    let pool = create_pool(&database_url).await.unwrap_or_else(|error| {
-        eprintln!("[api-server] refusing to start: database unreachable: {error}");
-        std::process::exit(1);
-    });
+    let (species, store, interaction_type_count) =
+        match std::env::var("DATABASE_URL") {
+            Ok(url) => match create_pool(&url).await {
+                Ok(pool) => {
+                    let pg_store = PgStore::new(pool.clone());
+                    if let Err(error) = pg_store.ensure_schema().await {
+                        eprintln!("[api-server] schema init failed: {error}");
+                        std::process::exit(1);
+                    }
+                    let types = pg_store
+                        .interaction_types()
+                        .await
+                        .unwrap_or_default();
+                    let count = types.len();
+                    let species = fetch_all_species(&pool).await.unwrap_or_else(|error| {
+                        eprintln!("[api-server] species query failed: {error}");
+                        Vec::new()
+                    });
+                    (
+                        species,
+                        Arc::new(Store::Postgres(pg_store)),
+                        count,
+                    )
+                }
+                Err(error) => {
+                    eprintln!(
+                        "[api-server] database unreachable: {error}; running with empty species"
+                    );
+                    (
+                        Vec::new(),
+                        Arc::new(Store::memory()),
+                        0,
+                    )
+                }
+            },
+            Err(_) => {
+                eprintln!(
+                    "[api-server] DATABASE_URL not set; running with empty species"
+                );
+                (
+                    Vec::new(),
+                    Arc::new(Store::memory()),
+                    0,
+                )
+            }
+        };
 
-    let pg_store = PgStore::new(pool.clone());
-    if let Err(error) = pg_store.ensure_schema().await {
-        eprintln!("[api-server] refusing to start: {error}");
-        std::process::exit(1);
-    }
-    let interaction_type_count = pg_store
-        .interaction_types()
-        .await
-        .map(|types| types.len())
-        .unwrap_or_else(|error| {
-            eprintln!("[api-server] refusing to start: {error}");
-            std::process::exit(1);
-        });
-
-    let species = fetch_all_species(&pool).await.unwrap_or_else(|error| {
-        eprintln!("[api-server] refusing to start: species query failed: {error}");
-        std::process::exit(1);
-    });
     println!(
-        "[api-server] storage=postgresql species={} interaction_types={}",
+        "[api-server] storage={} species={} interaction_types={}",
+        if matches!(store, Store::Postgres(_)) {
+            "postgresql"
+        } else {
+            "memory"
+        },
         species.len(),
         interaction_type_count
     );
@@ -205,7 +230,7 @@ pub async fn main() {
         .filter(|key| !key.is_empty());
     let state = AppState {
         species: Arc::new(Ok(species)),
-        store: Arc::new(Store::Postgres(pg_store)),
+        store,
         owner_key,
     };
 
