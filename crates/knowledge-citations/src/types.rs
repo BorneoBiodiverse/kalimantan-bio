@@ -165,6 +165,12 @@ pub struct KnowledgeQuery {
     pub year_to: Option<u16>,
     /// Source type filter.
     pub source_type: Option<SourceType>,
+    /// Species whose research coverage is reported when `species_ids` is empty,
+    /// typically the whole catalog so species without any publication are
+    /// visible. When both are empty, coverage is limited to species that appear
+    /// in the dataset.
+    #[serde(default)]
+    pub coverage_species_ids: Vec<u64>,
     /// Maximum publication count for an understudied species (inclusive).
     /// Defaults to `1` when omitted.
     pub understudied_threshold: Option<usize>,
@@ -228,11 +234,20 @@ pub struct KnowledgeNetwork {
 /// Alias for `KnowledgeNetwork` to match the planning specification.
 pub type KnowledgeGraph = KnowledgeNetwork;
 
+/// A publication paired with its relevance score for a knowledge query.
+#[derive(Debug, Clone, Serialize)]
+pub struct RankedPublication {
+    /// The publication record.
+    pub publication: Publication,
+    /// Relevance score produced by the publication-ranking pipeline.
+    pub score: f64,
+}
+
 /// Full knowledge exploration report.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct KnowledgeReport {
     /// Publications ordered by relevance.
-    pub ranked_publications: Vec<Publication>,
+    pub ranked_publications: Vec<RankedPublication>,
     /// Research output timeline per year.
     pub timeline: std::collections::BTreeMap<u16, usize>,
     /// Publication counts by research topic.
@@ -243,8 +258,8 @@ pub struct KnowledgeReport {
     pub coverage: Vec<CoverageRecord>,
     /// Fraction of scoped species that have at least one publication.
     pub coverage_score: f64,
-    /// Understudied species identifiers.
-    pub understudied_species: Vec<u64>,
+    /// Coverage records for species at or below the understudied threshold.
+    pub understudied: Vec<CoverageRecord>,
     /// The knowledge network.
     pub graph: KnowledgeNetwork,
 }
