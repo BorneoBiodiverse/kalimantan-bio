@@ -1,0 +1,21 @@
+# Build artifacts (cargo build output, several GB)
+target/
+
+# Version control and CI
+.git/
+.github/
+.agents/
+
+# Local scratch output
+output/
+
+# Documentation only; nothing in the build reads markdown
+**/*.md
+docs/
+planning/
+STATUS.txt
+LICENSE
+
+# Local runtime state; must not be baked into the image
+relationship_revisions.json
+relationship_revisions.json.tmp
