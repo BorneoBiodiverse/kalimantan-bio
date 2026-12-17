@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use kalimantanbio_shared::core::Species;
+use knowledge_citations::types::Publication;
 use sqlx::{PgPool, Row};
 use tokio::sync::RwLock;
 
@@ -64,6 +66,27 @@ impl Store {
     /// In-memory store with no seeded rows.
     pub fn memory() -> Self {
         Self::Memory(MemoryStore::default())
+    }
+
+    /// One catalog species read from the database. The in-memory store keeps no
+    /// species, so tests rely on the snapshot alone.
+    pub async fn species_by_id(&self, id: u64) -> Result<Option<Species>, StoreError> {
+        match self {
+            Self::Postgres(store) => kalimantanbio_shared::db::fetch_species_by_id(&store.pool, id)
+                .await
+                .map_err(StoreError::unavailable),
+            Self::Memory(_) => Ok(None),
+        }
+    }
+
+    /// Publication catalog of Module 5, read fresh so admin edits show up.
+    pub async fn publications(&self) -> Result<Vec<Publication>, StoreError> {
+        match self {
+            Self::Postgres(store) => crate::publications::fetch_publications(&store.pool)
+                .await
+                .map_err(StoreError::unavailable),
+            Self::Memory(store) => Ok(store.state.read().await.publications.clone()),
+        }
     }
 
     /// All interaction types in display order.
@@ -829,11 +852,23 @@ struct MemoryState {
     types: Vec<InteractionType>,
     assertions: Vec<InteractionAssertion>,
     revisions: Vec<InteractionRevision>,
+    publications: Vec<Publication>,
     next_assertion_id: u64,
     next_revision_id: u64,
 }
 
 impl MemoryStore {
+    /// Create a store holding only a publication catalog.
+    #[cfg(test)]
+    pub(crate) fn with_publications(publications: Vec<Publication>) -> Self {
+        Self {
+            state: RwLock::new(MemoryState {
+                publications,
+                ..MemoryState::default()
+            }),
+        }
+    }
+
     /// Create a store seeded with vocabulary and assertions.
     pub fn seeded(types: Vec<InteractionType>, assertions: Vec<InteractionAssertion>) -> Self {
         let next_assertion_id = assertions
@@ -847,6 +882,7 @@ impl MemoryStore {
                 types,
                 assertions,
                 revisions: Vec::new(),
+                publications: Vec::new(),
                 next_assertion_id,
                 next_revision_id: 1,
             }),
