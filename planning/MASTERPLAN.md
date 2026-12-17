@@ -884,12 +884,16 @@ Based on production KalimantanBio API structure:
 - `source_method` (String)
 - `kabupaten_id`, `kabupaten_name`, `province_name`
 
-#### `publications` Table (Module 5)
-- Publication metadata
-- Author information
-- DOI, URL
-- Topics, locations
-- Citation count
+#### `publications` Tables (Module 5)
+
+Owned and migrated by the Django `knowledge` app; the API server only reads them.
+
+- `publications` - Title, abstract, year, venue, DOI (unique), URL, source type, topics, taxon names, citation count
+- `researchers` - Author names and external identifiers
+- `publication_authors` - Author order and affiliation per publication
+- `research_locations` - Location name, province, regency, type
+- `publication_species` - Links to catalog species
+- `publication_locations` - Links to study locations
 
 ### 7.3 Connection Pooling
 
@@ -934,8 +938,9 @@ Module 4 - Comparison:
   GET  /api/v1/compare?species_ids={id1,id2,id3}
 
 Module 5 - Knowledge:
-  GET  /api/v1/publications?species_id={id}&topic={topic}
+  GET /api/v1/publications?species_id={id}&topic={topic}&q={text}&taxon_name={name}&location={loc}&year_from={y}&year_to={y}&source_type={type}&limit={n}
   GET  /api/v1/citations?publication_ids={ids}&format={apa|bibtex}
+  GET  /api/v1/citations?{publication filters}&limit={n}&format={apa|bibtex}   (recommended citations)
 ```
 
 ### 8.3 Server Configuration

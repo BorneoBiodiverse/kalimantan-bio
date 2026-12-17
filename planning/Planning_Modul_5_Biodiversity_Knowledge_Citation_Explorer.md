@@ -11,6 +11,8 @@
 
 > Catatan integrasi: Production KalimantanBio database menyediakan data spesies, taksonomi, observasi, lokasi, dan institusi. Data publikasi ilmiah pada tahap awal dapat dibaca dari fixture JSON/CSV atau adapter terpisah. Integrasi endpoint publikasi dapat ditambahkan tanpa mengubah fungsi analitik murni.
 
+> Sumber data saat ini: publikasi tersimpan di tabel PostgreSQL milik aplikasi Django `knowledge` (lihat MASTERPLAN §7.2) dan dibaca oleh `api-server`. Fixture JSON hanya digunakan untuk pengujian.
+
 ---
 
 ## 1. Tujuan Modul
@@ -236,7 +238,7 @@ enum LocationType {
 | `species_ids` | `Vec<u64>` | ID spesies yang dibahas dalam publikasi. |
 | `taxon_names` | `Vec<String>` | Genus, famili, atau takson lain yang berkaitan. |
 | `topics` | `Vec<ResearchTopic>` | Kategori topik biodiversitas penelitian. |
-| `locations` | `Vec<ResearchLocation>` | Lokasi studi di Kalimantan. |
+| `locations` | `Vec<ResearchLocation>` | Lokasi studi di Borneo, termasuk Sabah, Sarawak, dan Brunei. |
 | `publication_year` | `u16` | Tahun terbit untuk timeline dan analisis tren. |
 | `citation_count` | `Option<u32>` | Jumlah sitasi jika tersedia dari sumber data. |
 
@@ -334,13 +336,17 @@ Membangun representasi relasi antarspesies, publikasi, topik, lokasi, dan peneli
 
 Knowledge graph minimal:
 
-```text
-Species ---- discussed_in ---- Publication ---- written_by ---- Researcher
-   |                              |
-   |                              +---- about ---- Topic
-   |
-   +----------------------------- studied_at ---- Location
+```mermaid
+flowchart LR
+    S["Species"] -- "discussed_in" --> P["Publication"]
+    P -- "written_by" --> R["Researcher"]
+    P -- "about" --> T["Topic"]
+    P -- "studied_at" --> L["Location"]
 ```
+
+Lokasi terhubung dari publikasi, bukan dari spesies: satu publikasi dapat
+membahas beberapa spesies, sehingga metadata tidak membuktikan spesies mana yang
+diteliti di lokasi tersebut.
 
 ---
 
@@ -363,10 +369,10 @@ fn explore_knowledge(input: &KnowledgeInput) -> Result<KnowledgeReport, Pipeline
 
     let matching = query_publications(&publications, &input.query);
     let ranked = rank_publications(&matching, &input.query);
-    let timeline = build_research_timeline(&publications);
+    let timeline = build_research_timeline(&matching);
     let coverage = calculate_entity_coverage(&publications, &input.species_ids);
     let understudied = find_understudied_species(&coverage, input.understudied_threshold);
-    let graph = build_knowledge_graph(&publications);
+    let graph = build_knowledge_graph(&matching);
 
     Ok(KnowledgeReport {
         ranked_publications: ranked,
@@ -434,11 +440,11 @@ Fungsi dari shared library (`normalize_text`, `build_timeline`, `count_by_key`, 
 
 | # | Tahap | Fungsi / Tanggung Jawab Utama | PIC | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Ingestion & Validation | `parse_publications`, `normalize_publication`, `deduplicate_publications` (via shared `normalize_text`) | | Belum dimulai |
-| 2 | Explorers | Query spesies, takson, topik, dan lokasi | | Belum dimulai |
-| 3 | Timeline & Coverage | Timeline, distribusi, coverage, understudied explorer (via shared `build_timeline`, `count_by_key`, `calculate_coverage_percentage`) | | Belum dimulai |
-| 4 | Citation | Ranking, recommendation, APA, BibTeX export (via shared `rank_by_score`, `top_n`) | | Belum dimulai |
-| 5 | Integration | Knowledge graph, adapter API, pipeline, integration tests | | Belum dimulai |
+| 1 | Ingestion & Validation | `parse_publications`, `normalize_publication`, `deduplicate_publications` (via shared `normalize_text`) | | Selesai diimplementasikan |
+| 2 | Explorers | Query spesies, takson, topik, dan lokasi | | Selesai diimplementasikan |
+| 3 | Timeline & Coverage | Timeline, distribusi, coverage, understudied explorer (via shared `build_timeline`, `count_by_key`, `calculate_coverage_percentage`) | | Selesai diimplementasikan |
+| 4 | Citation | Ranking, recommendation, APA, BibTeX export (via shared `rank_by_score`, `top_n`) | | Selesai diimplementasikan |
+| 5 | Integration | Knowledge graph, adapter API, pipeline, integration tests | | Selesai diimplementasikan |
 
 > **Catatan:** Fungsi `normalize_text`, `build_timeline`, `count_by_key`, `calculate_coverage_percentage`, `rank_by_score`, `filter_by_threshold`, dan `top_n` berasal dari **shared library** (`kalimantanbio-shared`) dan **tidak perlu diimplementasikan** di modul ini.
 
@@ -568,7 +574,7 @@ Bagian ini menjelaskan batas `mod` dan `pub fn` Modul 5 sebagai bukti pemenuhan 
 | --- | --- |
 | **Owns** | Data `Publication`, parsing/normalisasi/deduplikasi, eksplorasi spesies→publikasi, eksplorasi topik/lokasi, timeline, coverage, understudied species, citation recommendation, citation export, dan knowledge network. |
 | **Does Not Own** | Data `Species` (shared library), pencarian spesies (M1), relasi antarspesies (M2), taksonomi (M3), perbandingan (M4). |
-| **Internal** | `parse_publications`, `normalize_publication`, `validate_publication`, `deduplicate_publications`, `build_species_index`, `publications_for_species/topic/taxon/location`, `query_publications`, `build_research_timeline`, `calculate_topic_distribution`, `calculate_location_distribution`, `calculate_entity_coverage`, `find_understudied_species`, `calculate_coverage_score`, `score_publication_relevance`, `rank_publications`, `format_apa`, `format_bibtex`, `build_knowledge_graph`, `related_publications`. |
+| **Internal** | `normalize_publication`, `validate_publication`, `deduplicate_publications`, `build_species_index`, `publications_for_species/topic/taxon/location`, `query_publications`, `build_research_timeline`, `calculate_topic_distribution`, `calculate_location_distribution`, `calculate_entity_coverage`, `find_understudied_species`, `calculate_coverage_score`, `score_publication_relevance`, `rank_publications`, `format_apa`, `format_bibtex`, `build_knowledge_graph`. |
 | **Publicly Exposes** | `explore_knowledge` (main), `recommend_citations` (opsional), dan `export_citations` (opsional) — kapabilitas yang dapat digunakan Axum handler maupun modul lain. |
 
 ### 17.2 Fungsi Publik (`pub fn`) — Modul 5
@@ -596,16 +602,26 @@ pub fn explore_knowledge(
 ) -> Result<KnowledgeReport, ModuleError>
 ```
 
+Fungsi publik pendukung di luar tiga kontrak utama:
+
+| `pub fn` | Alasan publik |
+| --- | --- |
+| `label_report_species` | Dipakai handler `/api/v1/publications` untuk mengganti ID spesies dengan nama ilmiah. |
+| `parse_publications` | Memuat fixture pada test `api-server` dan integration test. |
+| `explore_knowledge_from_input` | Entry point Bagian 9 untuk input JSON mentah; dipakai integration test. |
+| `publications_for_species_entity` | Mencocokkan `Species` dari shared library; belum dipakai handler. |
+| `related_publications` | Publikasi terkait dari knowledge graph; belum dipakai handler. |
+
 ### 17.3 Visibilitas Fungsi
 
 | Fungsi | Visibilitas | Lapisan | Konsumen |
 | --- | --- | --- | --- |
-| `parse_publications`, `normalize_publication`, `validate_publication`, `deduplicate_publications` | private | Internal helper (module-specific) | Pipeline |
+| `normalize_publication`, `validate_publication`, `deduplicate_publications` | private | Internal helper (module-specific) | Pipeline |
 | `build_species_index`, `publications_for_species/topic/taxon/location`, `query_publications` | private | Internal helper (module-specific) | Pipeline |
 | `build_research_timeline`, `calculate_topic_distribution`, `calculate_location_distribution`, `calculate_entity_coverage`, `find_understudied_species`, `calculate_coverage_score` | private | Internal helper (module-specific) | Pipeline |
 | `score_publication_relevance`, `rank_publications` | private | Internal helper (module-specific) | `recommend_citations` |
 | `format_apa`, `format_bibtex` | private | Internal helper (module-specific) | `export_citations` |
-| `build_knowledge_graph`, `related_publications` | private | Internal helper (module-specific) | Pipeline |
+| `build_knowledge_graph` | private | Internal helper (module-specific) | Pipeline |
 | `recommend_citations` | `pub fn` | Module API (opsional) | Axum handler; opsional modul lain |
 | `export_citations` | `pub fn` | Module API (opsional) | Axum handler; opsional modul lain |
 | `explore_knowledge` | `pub fn` | Module API | Axum handler; opsional modul lain |
@@ -661,12 +677,12 @@ Status saat ini di dokumen: **Rustdoc planned** (belum diklaim verified).
 
 ## 18. Rubrik — Evidence Modul 5
 
-| Rubrik | Evidence di Planning Modul 5 | Bukti Implementasi yang Masih Diperlukan |
+| Rubrik | Evidence di repository saat ini | Status / batas verifikasi |
 | --- | --- | --- |
-| Repositori Github (15%) | Lokasi `crates/knowledge-citations` dan command build/test/rustdoc | Repositori dibuat & diakses dosen |
-| Prioritas Modul (25%) | Prioritas fitur: species↔publication → topic → location → coverage → understudied | Implementasi fitur prioritas |
-| Rustdoc (20%) | Rustdoc diwajibkan untuk semua `pub fn` (Bagian 17.5) | Generate & aksesibel |
-| Komunikasi Antar Module (40%) | Batas `mod`/`pub fn` (17.1–17.2), visibilitas (17.3), matriks komunikasi (17.4) termasuk relasi M1/M2/M3 dari Bagian 13 | Interface diimplementasikan & diuji |
+| Repositori Github (15%) | Crate berada di repository `BorneoBiodiverse/kalimantan-bio`; perintah workspace dan crate tersedia di README. | Kode tersedia di repository. Akses dosen tetap bergantung pada permission GitHub dan perlu dikonfirmasi secara eksternal. |
+| Prioritas Modul (25%) | Tahapan fitur diprioritaskan dari species↔publication, topik/lokasi, coverage/understudied, lalu ranking/sitasi dan knowledge graph (Bagian 4–8); pipeline dan skenario diuji dalam crate. | Implementasi fitur Modul 5 tersedia. Prioritas antar-modul adalah keputusan project-level dan tidak dapat dinilai dari crate ini saja. |
+| Rustdoc (20%) | Seluruh API dan tipe publik didokumentasikan; `cargo doc -p knowledge-citations --no-deps` berhasil menghasilkan dokumentasi. | Pembuatan lokal terverifikasi; publikasi/akses dokumentasi untuk evaluator perlu dipastikan. |
+| Komunikasi Antar Module (40%) | API server memanggil `explore_knowledge`, `recommend_citations`, dan `export_citations`; crate menggunakan fungsi shared untuk normalisasi, statistik, dan scoring. Handler dan pipeline memiliki test. | Kontrak Modul 5 ↔ API/shared diimplementasikan dan diuji. Relasi Modul 1/2/3 yang ditandai opsional tetap tidak menjadi dependency langsung; komposisi lintas-crate berada di API server. |
 
 ---
 
@@ -724,4 +740,3 @@ must preserve missing DOI/URL metadata as missing rather than inventing
 bibliographic values. The runtime dependency remains
 `kalimantanbio-shared` only; serialization is limited to module-owned types
 and `tokio` is test-only.
-

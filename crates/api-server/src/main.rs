@@ -9,6 +9,7 @@
 
 #![warn(missing_docs)]
 
+mod publications;
 mod routes;
 mod store;
 
