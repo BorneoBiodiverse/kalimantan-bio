@@ -86,8 +86,6 @@ pub(crate) fn map_store_error(err: StoreError) -> (StatusCode, Json<Value>) {
                 "relationship storage is temporarily unavailable",
             )
         }
-        StoreError::NotFound(message) => error(StatusCode::NOT_FOUND, "not_found", message),
-        StoreError::Conflict(message) => error(StatusCode::CONFLICT, "invalid_revision", message),
     }
 }
 
@@ -301,7 +299,7 @@ async fn interaction_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routes::test_support::{fixture_species, seeded_state, OWNER_KEY};
+    use crate::routes::test_support::{fixture_species, seeded_state};
     use axum::body::{to_bytes, Body};
     use axum::http::Request;
     use species_relationships::types::{
@@ -398,7 +396,6 @@ mod tests {
                     "A",
                 ),
             ],
-            Some(OWNER_KEY.to_string()),
         )
     }
 
@@ -484,5 +481,19 @@ mod tests {
 
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["code"], "species_not_found");
+    }
+
+    #[tokio::test]
+    async fn public_revision_routes_are_removed() {
+        for uri in [
+            "/api/v1/revisions",
+            "/api/v1/species/1/relationships/revisions",
+        ] {
+            let response = crate::build_router(seeded())
+                .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
     }
 }
