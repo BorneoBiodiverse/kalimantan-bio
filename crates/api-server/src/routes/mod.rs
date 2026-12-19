@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 pub mod comparison;
 pub mod knowledge;
 pub mod relationship;
-pub mod revision;
 pub mod search;
 pub mod taxonomy;
 
@@ -40,9 +39,6 @@ pub(crate) mod test_support {
     use crate::store::{MemoryStore, Store};
     use crate::AppState;
 
-    /// Owner key used by route tests that exercise moderation.
-    pub(crate) const OWNER_KEY: &str = "test-owner-key";
-
     /// Five species from the shared fixture (ids 1–5).
     pub(crate) fn fixture_species() -> Vec<Species> {
         let path = concat!(
@@ -58,7 +54,6 @@ pub(crate) mod test_support {
         AppState {
             species: Arc::new(species),
             store: Arc::new(Store::memory()),
-            owner_key: Some(OWNER_KEY.to_string()),
         }
     }
 
@@ -67,12 +62,10 @@ pub(crate) mod test_support {
         species: Vec<Species>,
         types: Vec<InteractionType>,
         assertions: Vec<InteractionAssertion>,
-        owner_key: Option<String>,
     ) -> AppState {
         AppState {
             species: Arc::new(Ok(species)),
             store: Arc::new(Store::Memory(MemoryStore::seeded(types, assertions))),
-            owner_key,
         }
     }
 }

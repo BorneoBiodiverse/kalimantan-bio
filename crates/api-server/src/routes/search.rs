@@ -208,7 +208,6 @@ mod tests {
         AppState {
             species: Arc::new(species),
             store: Arc::new(Store::memory()),
-            owner_key: None,
         }
     }
 

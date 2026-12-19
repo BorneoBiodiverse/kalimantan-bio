@@ -4,8 +4,10 @@
 //! handlers compose the module `pub fn` interfaces at the application layer.
 //! No module crate depends on another module crate.
 //!
-//! Persistence for interaction assertions and revisions lives in PostgreSQL;
-//! the species snapshot is loaded once at startup and is immutable.
+//! Persistence for interaction vocabulary, assertions, and species lives in
+//! PostgreSQL (owned by Django migrations and editable via Django Admin).
+//! Module 2 queries PostgreSQL live per request so admin updates take effect
+//! without restarting the server.
 
 #![warn(missing_docs)]
 
@@ -25,15 +27,14 @@ use tower_http::cors::CorsLayer;
 /// Shared API state used by every route handler.
 #[derive(Clone)]
 pub struct AppState {
-    /// Immutable species snapshot loaded once at startup.
+    /// Startup species snapshot used by handlers that read immutable startup data.
     ///
+    /// Module 2 relationship handlers query PostgreSQL live via [`Store::load_species`].
     /// `Err(reason)` means the data source is unavailable; handlers answer
     /// `503 service_unavailable` with the reason logged (planning Modul 2 §8).
     pub species: Arc<Result<Vec<Species>, String>>,
     /// PostgreSQL (production) or in-memory (unit tests) persistence.
     pub store: SharedStore,
-    /// Owner key from `OWNER_API_KEY`; `None` → owner routes answer 503.
-    pub owner_key: Option<String>,
 }
 
 /// Build the CORS layer allowed for the Django client origin.
@@ -67,7 +68,6 @@ fn build_cors() -> CorsLayer {
 /// let state = AppState {
 ///     species: Arc::new(Ok(species)),
 ///     store: Arc::new(Store::memory()),
-///     owner_key: None,
 /// };
 /// let app = build_router(state);
 /// ```
@@ -91,24 +91,6 @@ pub fn build_router(state: AppState) -> Router {
             // axum 0.7 memakai sintaks `:param`, bukan `{param}` (axum 0.8)
             "/api/v1/species/:id/relationships",
             axum::routing::get(routes::relationship::get_relationships),
-        )
-        // Module 2 — relationship revisions (public + owner)
-        .route(
-            "/api/v1/species/:id/relationships/revisions",
-            axum::routing::post(routes::revision::submit_revision)
-                .get(routes::revision::list_species_revisions),
-        )
-        .route(
-            "/api/v1/revisions",
-            axum::routing::get(routes::revision::list_revisions),
-        )
-        .route(
-            "/api/v1/revisions/:id/approve",
-            axum::routing::post(routes::revision::approve_revision),
-        )
-        .route(
-            "/api/v1/revisions/:id/reject",
-            axum::routing::post(routes::revision::reject_revision),
         )
         // Module 3 — Taxonomy & Classification Explorer
         .route(
@@ -160,7 +142,8 @@ pub fn build_router(state: AppState) -> Router {
 /// Application entry point.
 ///
 /// PostgreSQL is mandatory: a missing URL, unreachable database, missing
-/// Django `interaction_types` table, or failed species query aborts startup.
+/// Django `interaction_types` / `interaction_assertions` tables, or failed
+/// species query aborts startup.
 #[tokio::main]
 pub async fn main() {
     // Load `.env` from the working directory if present; a missing file is not
@@ -200,13 +183,9 @@ pub async fn main() {
         interaction_type_count
     );
 
-    let owner_key = std::env::var("OWNER_API_KEY")
-        .ok()
-        .filter(|key| !key.is_empty());
     let state = AppState {
         species: Arc::new(Ok(species)),
         store: Arc::new(Store::Postgres(pg_store)),
-        owner_key,
     };
 
     let app = build_router(state);
