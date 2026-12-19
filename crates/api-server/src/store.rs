@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use kalimantanbio_shared::core::Species;
+use kalimantanbio_shared::db::fetch_all_species;
 use sqlx::{PgPool, Row};
 #[cfg(test)]
 use tokio::sync::RwLock;
@@ -45,6 +47,21 @@ impl Store {
     #[cfg(test)]
     pub fn memory() -> Self {
         Self::Memory(MemoryStore::default())
+    }
+
+    /// Load the current species catalog live from PostgreSQL, or return the
+    /// configured snapshot in unit tests.
+    pub async fn load_species(
+        &self,
+        _fallback: &Result<Vec<Species>, String>,
+    ) -> Result<Vec<Species>, StoreError> {
+        match self {
+            Self::Postgres(store) => fetch_all_species(&store.pool)
+                .await
+                .map_err(StoreError::unavailable),
+            #[cfg(test)]
+            Self::Memory(_) => _fallback.clone().map_err(StoreError::Unavailable),
+        }
     }
 
     /// All interaction types in display order.

@@ -162,12 +162,12 @@ pub async fn get_relationships(
     Query(params): Query<RelationshipParams>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     match parse_mode(params.mode.as_deref())? {
-        RelationshipMode::Taxonomic => taxonomic_response(&state, id, &params),
+        RelationshipMode::Taxonomic => taxonomic_response(&state, id, &params).await,
         RelationshipMode::Interaction => interaction_response(&state, id, &params).await,
     }
 }
 
-fn taxonomic_response(
+async fn taxonomic_response(
     state: &AppState,
     id: u64,
     params: &RelationshipParams,
@@ -184,14 +184,11 @@ fn taxonomic_response(
     }
 
     let required_basis = parse_basis(params.required_basis.as_deref())?;
-    let species = state.species.as_ref().as_ref().map_err(|reason| {
-        eprintln!("[api-server] data source unavailable: {reason}");
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "data_unavailable",
-            "species data source is temporarily unavailable",
-        )
-    })?;
+    let species = state
+        .store
+        .load_species(state.species.as_ref())
+        .await
+        .map_err(map_store_error)?;
 
     let query = RelationshipQuery {
         species_id: id,
@@ -201,7 +198,7 @@ fn taxonomic_response(
     };
     let weights = ScoreWeights::default();
 
-    let result = explore_relationships(species, &query, &weights).map_err(map_error)?;
+    let result = explore_relationships(&species, &query, &weights).map_err(map_error)?;
     let mut data = serde_json::to_value(result).map_err(|diagnostic| {
         eprintln!("[api-server] response serialization failed: {diagnostic}");
         error(
@@ -238,14 +235,11 @@ async fn interaction_response(
         ));
     }
     let confidence = parse_confidence(params.confidence.as_deref())?;
-    let species = state.species.as_ref().as_ref().map_err(|reason| {
-        eprintln!("[api-server] data source unavailable: {reason}");
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "data_unavailable",
-            "species data source is temporarily unavailable",
-        )
-    })?;
+    let species = state
+        .store
+        .load_species(state.species.as_ref())
+        .await
+        .map_err(map_store_error)?;
     if !species.iter().any(|candidate| candidate.id == id) {
         return Err(error(
             StatusCode::NOT_FOUND,
@@ -265,7 +259,7 @@ async fn interaction_response(
         .await
         .map_err(map_store_error)?;
     let snapshot = InteractionSnapshot {
-        species: species.clone(),
+        species,
         assertions,
         interaction_types,
     };

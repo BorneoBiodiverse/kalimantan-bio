@@ -4,8 +4,10 @@
 //! handlers compose the module `pub fn` interfaces at the application layer.
 //! No module crate depends on another module crate.
 //!
-//! Persistence for interaction assertions and revisions lives in PostgreSQL;
-//! the species snapshot is loaded once at startup and is immutable.
+//! Persistence for interaction vocabulary, assertions, and species lives in
+//! PostgreSQL (owned by Django migrations and editable via Django Admin).
+//! Module 2 queries PostgreSQL live per request so admin updates take effect
+//! without restarting the server.
 
 #![warn(missing_docs)]
 
@@ -25,8 +27,9 @@ use tower_http::cors::CorsLayer;
 /// Shared API state used by every route handler.
 #[derive(Clone)]
 pub struct AppState {
-    /// Immutable species snapshot loaded once at startup.
+    /// Startup species snapshot used by handlers that read immutable startup data.
     ///
+    /// Module 2 relationship handlers query PostgreSQL live via [`Store::load_species`].
     /// `Err(reason)` means the data source is unavailable; handlers answer
     /// `503 service_unavailable` with the reason logged (planning Modul 2 §8).
     pub species: Arc<Result<Vec<Species>, String>>,
@@ -139,7 +142,8 @@ pub fn build_router(state: AppState) -> Router {
 /// Application entry point.
 ///
 /// PostgreSQL is mandatory: a missing URL, unreachable database, missing
-/// Django `interaction_types` table, or failed species query aborts startup.
+/// Django `interaction_types` / `interaction_assertions` tables, or failed
+/// species query aborts startup.
 #[tokio::main]
 pub async fn main() {
     // Load `.env` from the working directory if present; a missing file is not
